@@ -3,7 +3,7 @@
 Statuses: Not Started · Planned · In Progress · Implemented · Testing · Verified · Blocked
 "Verified" means tests were executed and passed. Test evidence: `docs/testing/TEST_REPORT.md`.
 
-Last updated: 14 Dec 2026
+Last updated: 14 Dec 2026 (Phase 2)
 
 ## Phase 0: Discovery and blueprint: Implemented (awaiting product-owner review)
 
@@ -30,11 +30,27 @@ Last updated: 14 Dec 2026
 | Audit log | Verified | shared/audit, modules/audit | 1 / 1 / 1 (+DB 2) | DATABASE_SCHEMA | — |
 | Web app shell + design system v1 | Verified | apps/web | 2 / 2 / 2 (E2E) | design-system README, apps/web README | Roles page is read-only (custom-role editor UI pending; API supports it). No mobile-specific layout beyond a single-column fallback |
 
-## Phases 2–7
+## Phase 2: CRM: Implemented (awaiting review)
+
+| Feature | Status | Modules / files | Tests written / executed / passed | Docs | Known limitations |
+|---|---|---|---|---|---|
+| CRM schema (companies, addresses, contacts, leads, pipelines, stages, deals, stage history, activities, tags, numbering) | Verified | database/migrations/0002_crm | 5 / 5 / 5 | DATABASE_SCHEMA | Custom fields deferred |
+| Companies with GST details, addresses, duplicate checks | Verified | modules/crm (company-service) | 5 / 5 / 5 | API docs | — |
+| Contacts (primary contact, unique email) | Verified | modules/crm (contact-service) | 1 / 1 / 1 (+DB 1) | API docs | — |
+| Leads: CRUD, duplicates, statuses, cursor lists, CSV import | Verified | modules/crm (lead-service) | 4 / 4 / 4 | API docs | Lead statuses are a fixed set; no lead scoring rules yet |
+| Lead conversion (scenario 1) | Verified | lead-service convert | 2 / 2 / 2 (+E2E-003) | API docs | — |
+| Pipelines and stages (default pipeline seeded) | Verified | pipeline-service | 3 / 3 / 3 | API docs | — |
+| Deals: board, moves, won/lost rules, history, events | Verified | deal-service | 3 / 3 / 3 (+E2E-004) | API docs | Multi-currency deals stored but not converted |
+| Activities, notes, timeline, views in org timezone | Verified | activity-service | 2 / 2 / 2 | API docs | Reminders are stored but not yet delivered (notifications module) |
+| Customer 360 | Verified | company-service overview | 1 / 1 / 1 | API docs | Billing figures appear with Phase 4 |
+| Record visibility own/team/all (scenario 7), tenant isolation | Verified | common.ts, RLS | 2 / 2 / 2 (+DB 2) | SECURITY | — |
+| CSV export with formula-injection protection | Verified | export-service, csv.ts | 2 / 2 / 2 | API docs | 50,000-row cap per export |
+| CRM screens | Verified | apps/web (leads, companies, contacts, deals, activities, pipelines, dashboard) | 2 / 2 / 2 (E2E) | apps/web README | Board shows 50 cards per stage (rest in list view) |
+
+## Phases 3–7
 
 | Phase | Status |
 |---|---|
-| 2 CRM | Not Started |
 | 3 Sales enablement | Not Started |
 | 4 Billing | Not Started |
 | 5 Advanced billing and payments | Not Started |

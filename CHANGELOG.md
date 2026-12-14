@@ -5,6 +5,9 @@ All notable changes to VEYRA Sales. Format: [Keep a Changelog](https://keepachan
 ## [Unreleased]
 
 ### Added
+- Phase 2 CRM: migration `0002_crm` (companies, addresses, contacts, leads, pipelines and stages, deals and stage history, activities and notes, tags, per-org record numbers) with forced RLS; `crm:export` and `crm:import` permissions.
+- CRM API: companies with GSTIN validation and duplicate detection, addresses, Customer 360; contacts; leads with duplicate warnings, status rules, cursor pagination, CSV import (dry run first); lead conversion to company + contact + optional deal in one transaction; pipelines and stages with a seeded default pipeline; deals with a Kanban board, stage moves, won/lost rules and stage history; activities with today/overdue/upcoming views in the organization's timezone; tags; CSV export with formula-injection protection; outbox events `lead.*`, `company.created`, `contact.created`, `deal.*`, `activity.completed`.
+- CRM screens: leads (list, detail, import, conversion), companies and Customer 360, contacts, deals board and list, deal detail, activity center, pipeline settings, dashboard action center.
 - Phase 0 blueprint, competitor analysis, GST and calculation rules, ecosystem integration contracts, ADRs 0001–0005.
 - Monorepo (pnpm workspaces), strict TypeScript, ESLint, Prettier, GitHub Actions CI with PostgreSQL 16.
 - `packages/money`: decimal document calculation engine (line and document discounts, tax-exclusive and tax-inclusive pricing, round-off), GST component resolution (CGST/SGST/UTGST/IGST/cess, SEZ/export/LUT), GSTIN validation, pro-rata allocation, invoice balance/overdue/ageing helpers, financial-year numbering.
