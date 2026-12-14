@@ -1,15 +1,23 @@
 # ADR-0002: Technology stack
 
-Status: **Open: blocked on Desk inspection** (14 Dec 2026)
+Status: **Accepted** (14 Dec 2026). Revisit when Desk becomes available for inspection.
 
-**Context.** The brief requires inspecting the existing Desk application before choosing a stack, and reusing its conventions if sound. Desk has not been located yet.
+**Context.** The brief asks to inspect the existing Desk application before choosing a stack. On 14 Dec 2026 the product owner confirmed Desk is not available on this machine yet, approved creating the `veyra-sales` repository and chose AWS Mumbai (ap-south-1) for hosting. The ecosystem contracts (`docs/integration-contracts/`) are technology-neutral, so VEYRA Sales does not need Desk's stack to integrate with it later.
 
-**Options.** (a) Reuse Desk's stack and shared components; (b) TypeScript stack: Next.js + NestJS + PostgreSQL + Drizzle (or Prisma) + Zod + pg-boss + Playwright/Vitest; (c) other mature stacks (e.g. Django/Postgres, Rails/Postgres, .NET/Postgres).
+**Options considered.**
+- (a) Reuse Desk's stack: not possible yet.
+- (b) TypeScript: Next.js web, NestJS API, PostgreSQL, Prisma/Drizzle ORM.
+- (c) TypeScript: Next.js web, **Fastify** API with explicit module wiring, PostgreSQL via **node-postgres with hand-written SQL**, Zod contracts.
+- (d) Django / Rails / .NET with PostgreSQL.
 
-**Provisional decision.** (b), unless Desk's stack is sound and maintainable, in which case (a). Drizzle vs Prisma to be settled in Phase 1 spike: Drizzle preferred for SQL-first migrations and RLS session variables.
+**Decision.** (c), with PostgreSQL 16, pnpm workspaces, Vitest, Playwright for end-to-end tests, and GitHub Actions CI. Deployed on AWS ap-south-1 (see `docs/deployment/DEPLOYMENT.md`).
 
-**Reasoning for (b).** Single typed language across web, API and contracts; large hiring pool; NestJS gives enforced module/controller/service structure and guards for authz; PostgreSQL provides NUMERIC, RLS, transactions; pg-boss avoids extra infrastructure in v1.
+**Reasoning.**
+- One strictly typed language across API, web, contracts and the money engine.
+- Fastify + Zod gives validated, OpenAPI-documented routes with very little framework machinery. NestJS was the original proposal; it relies on decorator metadata and DI containers that add indirection and test tooling friction (SWC transforms) without solving a problem this codebase has. Module boundaries are instead enforced by folder conventions and an ESLint import rule.
+- Hand-written SQL instead of an ORM: row-level security, `SET LOCAL` tenant context, `FOR UPDATE` locks for numbering/allocations, and NUMERIC handling are all explicit and reviewable. Migrations are plain SQL files. The trade-off is more boilerplate per query; repositories keep it contained.
+- PostgreSQL: NUMERIC, RLS, transactional DDL, mature managed offering (Amazon RDS / Aurora) in Mumbai.
 
-**Trade-offs.** Node is not the fastest for CPU-heavy work (PDF rendering moved to worker). Two frameworks (Next + Nest) instead of one full-stack framework, accepted for clear API boundary needed by Hub and other apps.
+**Trade-offs.** No ORM type generation: query result types are declared by hand next to each query. A typed query builder (e.g. Kysely) can be introduced later without changing the schema or RLS approach.
 
-**To finalize:** Desk technology assessment (`docs/architecture/desk-assessment.md`).
+**Consequences.** When Desk is inspected, differences (ids, tenant model, auth, error format) will be documented in `docs/integration-contracts/integration-guidelines.md` with an adapter plan; VEYRA Sales will not be rewritten to match Desk's internals.

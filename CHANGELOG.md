@@ -1,0 +1,12 @@
+# Changelog
+
+All notable changes to VEYRA Sales. Format: [Keep a Changelog](https://keepachangelog.com/), versions follow SemVer.
+
+## [Unreleased]
+
+### Added
+- Phase 0 blueprint, competitor analysis, GST and calculation rules, ecosystem integration contracts, ADRs 0001–0005.
+- Monorepo (pnpm workspaces), strict TypeScript, ESLint, Prettier, GitHub Actions CI with PostgreSQL 16.
+- `packages/money`: decimal document calculation engine (line and document discounts, tax-exclusive and tax-inclusive pricing, round-off), GST component resolution (CGST/SGST/UTGST/IGST/cess, SEZ/export/LUT), GSTIN validation, pro-rata allocation, invoice balance/overdue/ageing helpers, financial-year numbering.
+- `database`: migration runner (up/down/reset, checksum protection), platform schema (users, organizations, sessions, members, roles, permissions, teams, invitations, GST registrations, audit log, outbox, idempotency keys), row-level security on every tenant table.
+- `apps/api`: Fastify API with sign-up/login/logout, server-side sessions, CSRF protection, rate limiting, organization onboarding with seeded system roles, invitations, member role/status management with owner protection, custom roles, teams, GST registrations, audit log API, OpenAPI document, health checks, standard error envelope.

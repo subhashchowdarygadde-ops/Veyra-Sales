@@ -1,0 +1,20 @@
+{
+  "name": "@veyra-sales/database",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "SQL migrations, RLS policies and database tests for VEYRA Sales.",
+  "scripts": {
+    "migrate": "tsx scripts/migrate.ts up",
+    "migrate:down": "tsx scripts/migrate.ts down",
+    "reset": "tsx scripts/migrate.ts reset",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
+  }
+}
