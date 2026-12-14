@@ -2,11 +2,11 @@
 
 Execution date: 14 Dec 2026 · Environment: Linux, Node 22, PostgreSQL 16.15 (local server; CI uses the `postgres:16` service container) · Commit: Phase 1 branch `phase-1-platform`.
 
-**Summary: 59 written · 59 executed · 59 passed · 0 failed.** No tests skipped.
+**Summary: 61 written · 61 executed · 61 passed · 0 failed** (59 unit/database/API + 2 end-to-end in Chrome). No tests skipped.
 
 Financial verification: `FIN-010` compares the calculation engine with an independent integer-only (BigInt paise) implementation on 3,000 seeded random documents; `FIN-001…006` use hand-computed expected values with the working in comments.
 
-Not yet covered (planned): end-to-end browser tests (Playwright, after the web shell), performance tests (k6), concurrency tests for numbering/allocations (Phase 4), the brief's critical scenarios 1–10 (as their modules land).
+Not yet covered (planned): performance tests (k6), concurrency tests for numbering/allocations (Phase 4), the brief's critical scenarios 1–10 (as their modules land).
 
 | File | Test | Result |
 |---|---|---|
@@ -69,3 +69,5 @@ Not yet covered (planned): end-to-end browser tests (Playwright, after the web s
 | `packages/money/test/gst-balance-numbering.test.ts` | balances and status (FIN-030..033) > buckets ageing | Pass |
 | `packages/money/test/gst-balance-numbering.test.ts` | numbering (NUM-001..003) > computes Indian financial years | Pass |
 | `packages/money/test/gst-balance-numbering.test.ts` | numbering (NUM-001..003) > formats numbers within 16 characters of allowed characters | Pass |
+| `apps/web/tests/platform.spec.ts` | E2E-001 owner onboards, adds a GSTIN, invites a rep; the rep sees a restricted workspace | Pass |
+| `apps/web/tests/platform.spec.ts` | E2E-002 signed-out users are sent to login, and bad credentials show one generic error | Pass |

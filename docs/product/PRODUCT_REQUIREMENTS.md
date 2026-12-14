@@ -17,4 +17,4 @@ Scope, modules, journeys, priorities and open decisions are defined in `docs/BLU
 | PR-1.9 | Tenant isolation | No cross-tenant read/write via ids, sessions or payloads; enforced in DB | Verified (DB-RLS-001…006, TEN-001, TEN-002) |
 | PR-1.10 | Audit log | Every change audited in the same transaction; append-only; paginated API | Verified (DB-AUD-001, AUD-001) |
 | PR-1.11 | Multi-org users | One user in several orgs; switch active org | Verified (TEN-002) |
-| PR-1.12 | App shell and design system | Login, onboarding, sidebar navigation, settings screens | In Progress |
+| PR-1.12 | App shell and design system | Login, sign-up, invitation, onboarding, permission-aware sidebar, settings screens (organization, GST, users, teams, roles, audit) | Verified (E2E-001, E2E-002) |

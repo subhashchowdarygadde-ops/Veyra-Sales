@@ -16,7 +16,7 @@ Last updated: 14 Dec 2026
 | ADRs 0001–0005 | Accepted / Proposed | docs/decisions/ |
 | Desk assessment | Blocked: Desk not available yet | ADR-0002 notes |
 
-## Phase 1: Platform foundation: In Progress
+## Phase 1: Platform foundation: Implemented (awaiting review)
 
 | Feature | Status | Modules / files | Tests written / executed / passed | Docs | Known limitations |
 |---|---|---|---|---|---|
@@ -28,7 +28,7 @@ Last updated: 14 Dec 2026
 | Members, invitations, roles, teams, owner protection | Verified | modules/organization | 5 / 5 / 5 | API docs | Invite link returned to inviter (no email yet) |
 | Tenant isolation (API) | Verified | all | 2 / 2 / 2 (+DB 6) | ARCHITECTURE, SECURITY | — |
 | Audit log | Verified | shared/audit, modules/audit | 1 / 1 / 1 (+DB 2) | DATABASE_SCHEMA | — |
-| Web app shell + design system v1 | In Progress | apps/web | 0 | — | — |
+| Web app shell + design system v1 | Verified | apps/web | 2 / 2 / 2 (E2E) | design-system README, apps/web README | Roles page is read-only (custom-role editor UI pending; API supports it). No mobile-specific layout beyond a single-column fallback |
 
 ## Phases 2–7
 

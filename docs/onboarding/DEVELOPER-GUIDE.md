@@ -45,6 +45,7 @@ export $(grep -v '^#' .env | xargs)
 pnpm db:migrate                       # applies migrations, sets veyra_app password from DB_APP_PASSWORD
 pnpm --filter @veyra-sales/money build
 pnpm dev:api                          # http://localhost:4000, docs at /api/docs
+pnpm dev:web                          # http://localhost:3000
 ```
 
 ## Running tests
@@ -89,7 +90,7 @@ Permissions are `resource:action` strings in the `permissions` table. Roles (7 s
 
 **A database entity:** new migration with `organization_id uuid NOT NULL REFERENCES organizations(id)`, `UNIQUE (organization_id, id)`, composite FKs, `created_at/updated_at/created_by/updated_by`, `updated_at` trigger, RLS enable + force + `tenant_isolation` policy, and grants to `veyra_app`. Money columns are `NUMERIC(18,2)`, never float. Add a DB test proving isolation.
 
-**A UI component:** see `apps/web` README (Phase 1 web shell).
+**A UI component:** add it to `apps/web/src/components/ui/index.tsx` with styles in `ui.module.css`, using tokens only (no raw colours); document it in `docs/design-system/README.md`. Pages: see `apps/web/README.md`.
 
 ## Troubleshooting
 
