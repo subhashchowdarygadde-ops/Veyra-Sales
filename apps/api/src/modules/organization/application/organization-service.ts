@@ -32,11 +32,20 @@ export interface CreateOrganizationInput {
 
 type ActorCtx = Omit<RequestContext, "orgId" | "memberId">;
 
+/**
+ * Runs inside the organization-creation transaction, after roles exist, so other modules can seed
+ * per-tenant defaults (e.g. the CRM's default sales pipeline) without this module importing them.
+ */
+export type TenantInitializer = (tx: Tx, orgId: string) => Promise<void>;
+
 const PROFILE_COLUMNS =
   "id, slug, legal_name, display_name, country, timezone, default_currency, fy_start_month, status, created_at";
 
 export class OrganizationService {
-  constructor(private readonly db: Db) {}
+  constructor(
+    private readonly db: Db,
+    private readonly initializers: TenantInitializer[] = [],
+  ) {}
 
   /**
    * Onboarding: create a tenant, seed its system roles and make the caller its Owner.
@@ -83,6 +92,8 @@ export class OrganizationService {
           memberId,
           roleIds.get("owner"),
         ]);
+
+        for (const init of this.initializers) await init(tx, orgId);
 
         const ctx = { ...actor, orgId, memberId };
         await writeAudit(tx, ctx, {

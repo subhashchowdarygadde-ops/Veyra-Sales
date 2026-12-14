@@ -13,6 +13,18 @@ import {
 import type { AppConfig } from "./config/env.js";
 import { auditRoutes } from "./modules/audit/index.js";
 import {
+  ActivityService,
+  CompanyService,
+  ContactService,
+  DealService,
+  ExportService,
+  LeadService,
+  PipelineService,
+  TagService,
+  crmRoutes,
+  seedDefaultPipeline,
+} from "./modules/crm/index.js";
+import {
   IdentityService,
   LocalAuthProvider,
   identityRoutes,
@@ -194,13 +206,23 @@ export async function buildApp({
         identity,
         cookies,
         webPublicUrl: config.WEB_PUBLIC_URL,
-        organizations: new OrganizationService(db),
+        organizations: new OrganizationService(db, [seedDefaultPipeline]),
         members: new MemberService(db, clock, identity, config.INVITATION_TTL_HOURS),
         roles: new RoleService(db),
         teams: new TeamService(db),
         gst: new GstRegistrationService(db),
       });
       await v1.register(auditRoutes, { db });
+      await v1.register(crmRoutes, {
+        companies: new CompanyService(db),
+        contacts: new ContactService(db),
+        leads: new LeadService(db, clock),
+        pipelines: new PipelineService(db),
+        deals: new DealService(db, clock),
+        activities: new ActivityService(db, clock),
+        exports: new ExportService(db),
+        tags: new TagService(db),
+      });
       v1.get("/openapi.json", { schema: { hide: true } }, async () => app.swagger());
     },
     { prefix: "/api/v1" },
