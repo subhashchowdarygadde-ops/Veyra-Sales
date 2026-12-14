@@ -63,7 +63,9 @@ export function normalizeMoney(value: string | undefined, field: string): string
   try {
     d = new Decimal(value);
   } catch {
-    throw validation("Enter an amount", [{ field, code: "invalid_amount", message: "Enter an amount such as 125000.00" }]);
+    throw validation("Enter an amount", [
+      { field, code: "invalid_amount", message: "Enter an amount such as 125000.00" },
+    ]);
   }
   if (!d.isFinite() || d.isNegative() || d.decimalPlaces() > 2 || d.greaterThan("9999999999999999.99"))
     throw validation("Enter a positive amount with at most 2 decimals", [
@@ -74,19 +76,41 @@ export function normalizeMoney(value: string | undefined, field: string): string
 
 async function assertDealLinks(tx: Tx, companyId: string, contactId: string | null | undefined) {
   const { rows } = await tx.query("SELECT archived_at FROM companies WHERE id = $1", [companyId]);
-  if (!rows[0]) throw validation("Company does not exist", [{ field: "company_id", code: "not_found", message: "Choose an existing company" }]);
-  if (rows[0].archived_at) throw validation("Company is archived", [{ field: "company_id", code: "archived", message: "Restore the company first" }]);
+  if (!rows[0])
+    throw validation("Company does not exist", [
+      { field: "company_id", code: "not_found", message: "Choose an existing company" },
+    ]);
+  if (rows[0].archived_at)
+    throw validation("Company is archived", [
+      { field: "company_id", code: "archived", message: "Restore the company first" },
+    ]);
   if (contactId) {
-    const { rows: c } = await tx.query("SELECT company_id FROM contacts WHERE id = $1 AND archived_at IS NULL", [contactId]);
-    if (!c[0]) throw validation("Contact does not exist", [{ field: "primary_contact_id", code: "not_found", message: "Choose an existing contact" }]);
+    const { rows: c } = await tx.query(
+      "SELECT company_id FROM contacts WHERE id = $1 AND archived_at IS NULL",
+      [contactId],
+    );
+    if (!c[0])
+      throw validation("Contact does not exist", [
+        { field: "primary_contact_id", code: "not_found", message: "Choose an existing contact" },
+      ]);
     if (c[0].company_id && c[0].company_id !== companyId)
       throw validation("The contact belongs to another company", [
-        { field: "primary_contact_id", code: "company_mismatch", message: "Choose a contact of this company" },
+        {
+          field: "primary_contact_id",
+          code: "company_mismatch",
+          message: "Choose a contact of this company",
+        },
       ]);
   }
 }
 
-export async function insertDeal(tx: Tx, ctx: RequestContext, grants: Grants, input: DealInput, now: Date): Promise<string> {
+export async function insertDeal(
+  tx: Tx,
+  ctx: RequestContext,
+  grants: Grants,
+  input: DealInput,
+  now: Date,
+): Promise<string> {
   const ownerId = input.owner_member_id ?? ctx.memberId;
   await assertAssignableOwner(tx, grants, ctx.memberId, "deal:write", ownerId);
   await assertDealLinks(tx, input.company_id, input.primary_contact_id);
@@ -95,9 +119,18 @@ export async function insertDeal(tx: Tx, ctx: RequestContext, grants: Grants, in
   let stageId = input.stage_id ?? null;
   if (stageId) {
     const stage = await loadStage(tx, stageId);
-    if (pipelineId && stage.pipeline_id !== pipelineId) throw validation("The stage belongs to another pipeline", [{ field: "stage_id", code: "pipeline_mismatch", message: "Choose a stage of this pipeline" }]);
-    if (stage.archived_at) throw validation("The stage is archived", [{ field: "stage_id", code: "archived", message: "Choose an active stage" }]);
-    if (stage.kind !== "open") throw validation("New deals start in an open stage; move them to won or lost afterwards", [{ field: "stage_id", code: "not_open", message: "Choose an open stage" }]);
+    if (pipelineId && stage.pipeline_id !== pipelineId)
+      throw validation("The stage belongs to another pipeline", [
+        { field: "stage_id", code: "pipeline_mismatch", message: "Choose a stage of this pipeline" },
+      ]);
+    if (stage.archived_at)
+      throw validation("The stage is archived", [
+        { field: "stage_id", code: "archived", message: "Choose an active stage" },
+      ]);
+    if (stage.kind !== "open")
+      throw validation("New deals start in an open stage; move them to won or lost afterwards", [
+        { field: "stage_id", code: "not_open", message: "Choose an open stage" },
+      ]);
     pipelineId = stage.pipeline_id;
   } else {
     pipelineId ??= await ensureDefaultPipeline(tx, ctx.orgId);
@@ -107,7 +140,10 @@ export async function insertDeal(tx: Tx, ctx: RequestContext, grants: Grants, in
         ORDER BY s.position LIMIT 1`,
       [pipelineId],
     );
-    if (!rows[0]) throw validation("Pipeline not found", [{ field: "pipeline_id", code: "not_found", message: "Choose an active pipeline" }]);
+    if (!rows[0])
+      throw validation("Pipeline not found", [
+        { field: "pipeline_id", code: "not_found", message: "Choose an active pipeline" },
+      ]);
     stageId = rows[0].id;
   }
 
@@ -118,9 +154,26 @@ export async function insertDeal(tx: Tx, ctx: RequestContext, grants: Grants, in
     `INSERT INTO deals (id, organization_id, number, name, company_id, primary_contact_id, pipeline_id, stage_id, value, currency,
        expected_close_date, source, description, competitor, lead_id, owner_member_id, stage_entered_at, created_by, updated_by)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$18)`,
-    [id, ctx.orgId, number, input.name, input.company_id, input.primary_contact_id ?? null, pipelineId, stageId, value,
-      input.currency ?? "INR", input.expected_close_date ?? null, input.source ?? null, input.description ?? null,
-      input.competitor ?? null, input.lead_id ?? null, ownerId, now, ctx.userId],
+    [
+      id,
+      ctx.orgId,
+      number,
+      input.name,
+      input.company_id,
+      input.primary_contact_id ?? null,
+      pipelineId,
+      stageId,
+      value,
+      input.currency ?? "INR",
+      input.expected_close_date ?? null,
+      input.source ?? null,
+      input.description ?? null,
+      input.competitor ?? null,
+      input.lead_id ?? null,
+      ownerId,
+      now,
+      ctx.userId,
+    ],
   );
   await tx.query(
     "INSERT INTO deal_stage_history (id, organization_id, deal_id, from_stage_id, to_stage_id, changed_by, changed_at) VALUES ($1,$2,$3,NULL,$4,$5,$6)",
@@ -128,12 +181,25 @@ export async function insertDeal(tx: Tx, ctx: RequestContext, grants: Grants, in
   );
   if (input.tags?.length) await setTags(tx, ctx.orgId, "deal", id, input.tags);
   const { tags: _t, ...audited } = input;
-  await writeAudit(tx, ctx, { action: "deal.created", entityType: "deal", entityId: id, changes: { ...audited, number, value, stage_id: stageId } });
+  await writeAudit(tx, ctx, {
+    action: "deal.created",
+    entityType: "deal",
+    entityId: id,
+    changes: { ...audited, number, value, stage_id: stageId },
+  });
   await enqueueEvent(tx, ctx, {
     type: "deal.created",
     subjectType: "deal",
     subjectId: id,
-    data: { deal_id: id, number, company_id: input.company_id, value, currency: input.currency ?? "INR", stage_id: stageId, owner_member_id: ownerId },
+    data: {
+      deal_id: id,
+      number,
+      company_id: input.company_id,
+      value,
+      currency: input.currency ?? "INR",
+      stage_id: stageId,
+      owner_member_id: ownerId,
+    },
   });
   return id;
 }
@@ -168,7 +234,9 @@ export class DealService {
       where.push(query.archived ? "d.archived_at IS NOT NULL" : "d.archived_at IS NULL");
       if (query.q) {
         params.push(likePattern(query.q));
-        where.push(`(d.name ILIKE $${params.length} OR d.number ILIKE $${params.length} OR co.name ILIKE $${params.length})`);
+        where.push(
+          `(d.name ILIKE $${params.length} OR d.number ILIKE $${params.length} OR co.name ILIKE $${params.length})`,
+        );
       }
       for (const col of ["pipeline_id", "stage_id", "status", "company_id", "owner_member_id"] as const) {
         if (query[col]) {
@@ -201,11 +269,17 @@ export class DealService {
    * Kanban board: every active stage of the pipeline with the caller's visible deals and per-stage
    * totals (count, value, probability-weighted value). Sums are computed by PostgreSQL NUMERIC.
    */
-  async board(ctx: RequestContext, pipelineId: string, opts: { owner_member_id?: string; per_stage: number }) {
+  async board(
+    ctx: RequestContext,
+    pipelineId: string,
+    opts: { owner_member_id?: string; per_stage: number },
+  ) {
     return withTenant(this.db, ctx.orgId, async (tx) => {
       const grants = await loadGrants(tx, ctx.memberId);
       const owners = await ownersFor(tx, grants, ctx.memberId, "deal:read");
-      const { rows: pipelines } = await tx.query("SELECT id, name, is_default FROM pipelines WHERE id = $1", [pipelineId]);
+      const { rows: pipelines } = await tx.query("SELECT id, name, is_default FROM pipelines WHERE id = $1", [
+        pipelineId,
+      ]);
       if (!pipelines[0]) throw notFound("Pipeline");
       const params: unknown[] = [pipelineId];
       const filter = [ownerFilter(owners, "d.owner_member_id", params)];
@@ -263,7 +337,11 @@ export class DealService {
   }
 
   /** Edits fields; stage and status change only through `move`. */
-  async update(ctx: RequestContext, id: string, patch: Partial<Omit<DealInput, "pipeline_id" | "stage_id" | "lead_id">>) {
+  async update(
+    ctx: RequestContext,
+    id: string,
+    patch: Partial<Omit<DealInput, "pipeline_id" | "stage_id" | "lead_id">>,
+  ) {
     return withTenant(this.db, ctx.orgId, async (tx) => {
       const grants = await loadGrants(tx, ctx.memberId);
       const owners = await ownersFor(tx, grants, ctx.memberId, "deal:read");
@@ -275,7 +353,11 @@ export class DealService {
       if (before.status === "won" && fields.value !== undefined && new Decimal(fields.value).lte(0))
         throw validation("A won deal must keep a value above zero");
       if (fields.company_id !== undefined || fields.primary_contact_id !== undefined)
-        await assertDealLinks(tx, fields.company_id ?? before.company_id, fields.primary_contact_id === undefined ? before.primary_contact_id : fields.primary_contact_id);
+        await assertDealLinks(
+          tx,
+          fields.company_id ?? before.company_id,
+          fields.primary_contact_id === undefined ? before.primary_contact_id : fields.primary_contact_id,
+        );
       if (fields.owner_member_id && fields.owner_member_id !== before.owner_member_id)
         await assertAssignableOwner(tx, grants, ctx.memberId, "deal:write", fields.owner_member_id);
       const changes = diff(before, fields);
@@ -304,10 +386,13 @@ export class DealService {
       const deal = await loadDeal(tx, id, true);
       assertReadable(owners, deal.owner_member_id, "Deal");
       await assertWritable(tx, grants, ctx.memberId, "deal:write", deal.owner_member_id);
-      if (deal.archived_at) throw new AppError("invalid_state_transition", "Restore the deal before moving it");
+      if (deal.archived_at)
+        throw new AppError("invalid_state_transition", "Restore the deal before moving it");
       const stage = await loadStage(tx, input.stage_id);
       if (stage.pipeline_id !== deal.pipeline_id || stage.archived_at)
-        throw validation("The stage is not part of this deal's pipeline", [{ field: "stage_id", code: "pipeline_mismatch", message: "Choose a stage of this pipeline" }]);
+        throw validation("The stage is not part of this deal's pipeline", [
+          { field: "stage_id", code: "pipeline_mismatch", message: "Choose a stage of this pipeline" },
+        ]);
       if (stage.id === deal.stage_id) return deal;
 
       const now = this.clock.now();
@@ -315,12 +400,16 @@ export class DealService {
       let lostReason: string | null = null;
       if (stage.kind === "won") {
         if (new Decimal(deal.value).lte(0))
-          throw validation("Enter the deal value before marking it won", [{ field: "value", code: "required", message: "A won deal needs a value above zero" }]);
+          throw validation("Enter the deal value before marking it won", [
+            { field: "value", code: "required", message: "A won deal needs a value above zero" },
+          ]);
         status = "won";
       } else if (stage.kind === "lost") {
         lostReason = input.lost_reason?.trim() || null;
         if (!lostReason)
-          throw validation("Give a reason for losing the deal", [{ field: "lost_reason", code: "required", message: "Enter why the deal was lost" }]);
+          throw validation("Give a reason for losing the deal", [
+            { field: "lost_reason", code: "required", message: "Enter why the deal was lost" },
+          ]);
         status = "lost";
       }
       await tx.query(
@@ -337,11 +426,29 @@ export class DealService {
       );
       // Winning business turns a prospect into a customer account.
       if (status === "won")
-        await tx.query("UPDATE companies SET account_type = 'customer', updated_by = $2 WHERE id = $1 AND account_type = 'prospect'", [deal.company_id, ctx.userId]);
+        await tx.query(
+          "UPDATE companies SET account_type = 'customer', updated_by = $2 WHERE id = $1 AND account_type = 'prospect'",
+          [deal.company_id, ctx.userId],
+        );
 
-      const changes = { stage_id: { from: deal.stage_id, to: stage.id }, status: { from: deal.status, to: status } };
-      await writeAudit(tx, ctx, { action: "deal.stage_changed", entityType: "deal", entityId: id, changes, reason: lostReason });
-      const base = { deal_id: id, number: deal.number, company_id: deal.company_id, value: deal.value, currency: deal.currency };
+      const changes = {
+        stage_id: { from: deal.stage_id, to: stage.id },
+        status: { from: deal.status, to: status },
+      };
+      await writeAudit(tx, ctx, {
+        action: "deal.stage_changed",
+        entityType: "deal",
+        entityId: id,
+        changes,
+        reason: lostReason,
+      });
+      const base = {
+        deal_id: id,
+        number: deal.number,
+        company_id: deal.company_id,
+        value: deal.value,
+        currency: deal.currency,
+      };
       await enqueueEvent(tx, ctx, {
         type: "deal.stage_changed",
         subjectType: "deal",
@@ -349,9 +456,19 @@ export class DealService {
         data: { ...base, from_stage_id: deal.stage_id, to_stage_id: stage.id, status },
       });
       if (status === "won" && deal.status !== "won")
-        await enqueueEvent(tx, ctx, { type: "deal.won", subjectType: "deal", subjectId: id, data: { ...base, won_at: now.toISOString() } });
+        await enqueueEvent(tx, ctx, {
+          type: "deal.won",
+          subjectType: "deal",
+          subjectId: id,
+          data: { ...base, won_at: now.toISOString() },
+        });
       if (status === "lost" && deal.status !== "lost")
-        await enqueueEvent(tx, ctx, { type: "deal.lost", subjectType: "deal", subjectId: id, data: { ...base, lost_reason: lostReason } });
+        await enqueueEvent(tx, ctx, {
+          type: "deal.lost",
+          subjectType: "deal",
+          subjectId: id,
+          data: { ...base, lost_reason: lostReason },
+        });
       return (await withTags(tx, "deal", [await loadDeal(tx, id)]))[0];
     });
   }
@@ -383,8 +500,15 @@ export class DealService {
       const deal = await loadDeal(tx, id, true);
       assertReadable(owners, deal.owner_member_id, "Deal");
       await assertWritable(tx, grants, ctx.memberId, "deal:write", deal.owner_member_id);
-      await tx.query(`UPDATE deals SET archived_at = ${archived ? "now()" : "NULL"}, updated_by = $2 WHERE id = $1`, [id, ctx.userId]);
-      await writeAudit(tx, ctx, { action: archived ? "deal.archived" : "deal.restored", entityType: "deal", entityId: id });
+      await tx.query(
+        `UPDATE deals SET archived_at = ${archived ? "now()" : "NULL"}, updated_by = $2 WHERE id = $1`,
+        [id, ctx.userId],
+      );
+      await writeAudit(tx, ctx, {
+        action: archived ? "deal.archived" : "deal.restored",
+        entityType: "deal",
+        entityId: id,
+      });
       return loadDeal(tx, id);
     });
   }

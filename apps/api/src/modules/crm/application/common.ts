@@ -13,7 +13,12 @@ import { visibleOwnerIds, type Grants } from "../../organization/index.js";
  */
 export type Owners = string[] | null;
 
-export async function ownersFor(tx: Tx, grants: Grants, memberId: string, permission: string): Promise<Owners> {
+export async function ownersFor(
+  tx: Tx,
+  grants: Grants,
+  memberId: string,
+  permission: string,
+): Promise<Owners> {
   return visibleOwnerIds(tx, memberId, grants.require(permission));
 }
 
@@ -98,7 +103,9 @@ export function decodeCursor(cursor: string | undefined): CursorKey | null {
     if (typeof parsed.t !== "string" || typeof parsed.id !== "string") throw new Error("bad cursor");
     return parsed;
   } catch {
-    throw validation("Invalid cursor", [{ field: "cursor", code: "invalid_cursor", message: "Cursor is not valid" }]);
+    throw validation("Invalid cursor", [
+      { field: "cursor", code: "invalid_cursor", message: "Cursor is not valid" },
+    ]);
   }
 }
 
@@ -164,7 +171,11 @@ export async function setTags(
   }
 }
 
-export async function tagsFor(tx: Tx, entityType: TaggableType, ids: string[]): Promise<Map<string, string[]>> {
+export async function tagsFor(
+  tx: Tx,
+  entityType: TaggableType,
+  ids: string[],
+): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
   if (!ids.length) return out;
   const { rows } = await tx.query<{ entity_id: string; name: string }>(
@@ -181,11 +192,20 @@ export async function withTags<T extends { id: string }>(
   entityType: TaggableType,
   rows: T[],
 ): Promise<(T & { tags: string[] })[]> {
-  const tags = await tagsFor(tx, entityType, rows.map((r) => r.id));
+  const tags = await tagsFor(
+    tx,
+    entityType,
+    rows.map((r) => r.id),
+  );
   return rows.map((r) => ({ ...r, tags: tags.get(r.id) ?? [] }));
 }
 
-export function tagFilter(tag: string | undefined, entityType: TaggableType, alias: string, params: unknown[]) {
+export function tagFilter(
+  tag: string | undefined,
+  entityType: TaggableType,
+  alias: string,
+  params: unknown[],
+) {
   if (!tag) return "TRUE";
   params.push(entityType, tag);
   return `EXISTS (SELECT 1 FROM entity_tags et JOIN tags t ON t.id = et.tag_id
@@ -251,7 +271,12 @@ export function possibleDuplicate(candidates: DuplicateCandidate[]): AppError {
 
 export function hardDuplicate(field: string, message: string, candidate: DuplicateCandidate): AppError {
   return new AppError("conflict", message, [
-    { field, code: "duplicate", message: candidate.reason, ref: { type: candidate.type, id: candidate.id, label: candidate.label } },
+    {
+      field,
+      code: "duplicate",
+      message: candidate.reason,
+      ref: { type: candidate.type, id: candidate.id, label: candidate.label },
+    },
   ]);
 }
 

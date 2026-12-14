@@ -79,27 +79,42 @@ export function normalizeGst<T extends Partial<CompanyInput>>(input: T): T {
     const result = validateGstin(gstin);
     if (!result.valid)
       throw validation("GSTIN is not valid", [
-        { field: "gstin", code: `gstin_${result.reason}`, message: "Check the GSTIN: format, state code and check digit" },
+        {
+          field: "gstin",
+          code: `gstin_${result.reason}`,
+          message: "Check the GSTIN: format, state code and check digit",
+        },
       ]);
     out.gstin = gstin;
     if (out.state_code && out.state_code !== result.stateCode)
       throw validation("State does not match the GSTIN", [
-        { field: "state_code", code: "state_mismatch", message: `The GSTIN belongs to state ${result.stateCode}` },
+        {
+          field: "state_code",
+          code: "state_mismatch",
+          message: `The GSTIN belongs to state ${result.stateCode}`,
+        },
       ]);
     out.state_code = result.stateCode;
     if (!out.pan) out.pan = gstin.slice(2, 12);
   }
   if (out.pan) out.pan = out.pan.trim().toUpperCase();
   if (out.state_code && !GST_STATES[out.state_code])
-    throw validation("Unknown state code", [{ field: "state_code", code: "invalid_state", message: "Use a GST state code such as 29" }]);
+    throw validation("Unknown state code", [
+      { field: "state_code", code: "invalid_state", message: "Use a GST state code such as 29" },
+    ]);
   if (out.gst_treatment && GSTIN_REQUIRED.includes(out.gst_treatment) && !out.gstin)
     throw validation("A GSTIN is required for this GST treatment", [
       { field: "gstin", code: "required", message: "Enter the customer's GSTIN" },
     ]);
   if (out.gst_treatment === "overseas") {
-    if (out.gstin) throw validation("Overseas customers do not have a GSTIN", [{ field: "gstin", code: "not_allowed", message: "Remove the GSTIN" }]);
+    if (out.gstin)
+      throw validation("Overseas customers do not have a GSTIN", [
+        { field: "gstin", code: "not_allowed", message: "Remove the GSTIN" },
+      ]);
     if (out.country === "IN")
-      throw validation("Overseas customers must be outside India", [{ field: "country", code: "invalid", message: "Choose the customer's country" }]);
+      throw validation("Overseas customers must be outside India", [
+        { field: "country", code: "invalid", message: "Choose the customer's country" },
+      ]);
   }
   return out;
 }
@@ -123,7 +138,10 @@ export async function insertCompany(
   const domain = domainFromWebsite(input.website);
 
   if (input.gstin) {
-    const { rows } = await tx.query("SELECT id, name FROM companies WHERE gstin = $1 AND archived_at IS NULL", [input.gstin]);
+    const { rows } = await tx.query(
+      "SELECT id, name FROM companies WHERE gstin = $1 AND archived_at IS NULL",
+      [input.gstin],
+    );
     if (rows[0])
       throw hardDuplicate("gstin", "A company with this GSTIN already exists", {
         type: "company",
@@ -168,12 +186,18 @@ export async function insertCompany(
       ],
     );
   } catch (err) {
-    if (isUniqueViolation(err, "companies_gstin_uniq")) throw new AppError("conflict", "A company with this GSTIN already exists");
+    if (isUniqueViolation(err, "companies_gstin_uniq"))
+      throw new AppError("conflict", "A company with this GSTIN already exists");
     throw err;
   }
   if (input.tags?.length) await setTags(tx, ctx.orgId, "company", id, input.tags);
   const { tags: _t, confirm_duplicate: _c, ...audited } = input;
-  await writeAudit(tx, ctx, { action: "company.created", entityType: "company", entityId: id, changes: audited });
+  await writeAudit(tx, ctx, {
+    action: "company.created",
+    entityType: "company",
+    entityId: id,
+    changes: audited,
+  });
   await enqueueEvent(tx, ctx, {
     type: "company.created",
     subjectType: "company",
@@ -207,7 +231,9 @@ export class CompanyService {
       if (query.q) {
         params.push(likePattern(query.q));
         const p = `$${params.length}`;
-        where.push(`(c.name ILIKE ${p} OR c.legal_name ILIKE ${p} OR c.gstin ILIKE ${p} OR c.domain ILIKE ${p})`);
+        where.push(
+          `(c.name ILIKE ${p} OR c.legal_name ILIKE ${p} OR c.gstin ILIKE ${p} OR c.domain ILIKE ${p})`,
+        );
       }
       for (const col of ["account_type", "status", "owner_member_id"] as const) {
         if (query[col]) {
@@ -258,7 +284,10 @@ export class CompanyService {
     return withTenant(this.db, ctx.orgId, async (tx) => {
       const grants = await loadGrants(tx, ctx.memberId);
       const readOwners = await ownersFor(tx, grants, ctx.memberId, "company:read");
-      const { rows } = await tx.query(`SELECT ${COMPANY_COLUMNS} FROM companies c WHERE c.id = $1 FOR UPDATE`, [id]);
+      const { rows } = await tx.query(
+        `SELECT ${COMPANY_COLUMNS} FROM companies c WHERE c.id = $1 FOR UPDATE`,
+        [id],
+      );
       const before = rows[0];
       if (!before) throw notFound("Company");
       assertReadable(readOwners, before.owner_member_id, "Company");
@@ -293,10 +322,16 @@ export class CompanyService {
         try {
           await tx.query(`UPDATE companies SET ${set.sql} WHERE id = $1`, [id, ...set.values]);
         } catch (err) {
-          if (isUniqueViolation(err, "companies_gstin_uniq")) throw new AppError("conflict", "A company with this GSTIN already exists");
+          if (isUniqueViolation(err, "companies_gstin_uniq"))
+            throw new AppError("conflict", "A company with this GSTIN already exists");
           throw err;
         }
-        await writeAudit(tx, ctx, { action: "company.updated", entityType: "company", entityId: id, changes });
+        await writeAudit(tx, ctx, {
+          action: "company.updated",
+          entityType: "company",
+          entityId: id,
+          changes,
+        });
       }
       if (tags) await setTags(tx, ctx.orgId, "company", id, tags);
       return (await withTags(tx, "company", [await loadCompany(tx, id)]))[0];
@@ -315,13 +350,21 @@ export class CompanyService {
           "SELECT count(*)::int AS n FROM deals WHERE company_id = $1 AND status = 'open' AND archived_at IS NULL",
           [id],
         );
-        if (rows[0]!.n) throw new AppError("invalid_state_transition", "Close or move this company's open deals before archiving it");
+        if (rows[0]!.n)
+          throw new AppError(
+            "invalid_state_transition",
+            "Close or move this company's open deals before archiving it",
+          );
       }
       await tx.query(
         `UPDATE companies SET archived_at = ${archived ? "now()" : "NULL"}, updated_by = $2 WHERE id = $1`,
         [id, ctx.userId],
       );
-      await writeAudit(tx, ctx, { action: archived ? "company.archived" : "company.restored", entityType: "company", entityId: id });
+      await writeAudit(tx, ctx, {
+        action: archived ? "company.archived" : "company.restored",
+        entityType: "company",
+        entityId: id,
+      });
       return loadCompany(tx, id);
     });
   }
@@ -340,17 +383,46 @@ export class CompanyService {
     return withTenant(this.db, ctx.orgId, async (tx) => {
       await this.writableCompany(tx, ctx, companyId);
       validateAddress(input);
-      const { rows: existing } = await tx.query("SELECT 1 FROM addresses WHERE company_id = $1 AND kind = $2", [companyId, input.kind]);
+      const { rows: existing } = await tx.query(
+        "SELECT 1 FROM addresses WHERE company_id = $1 AND kind = $2",
+        [companyId, input.kind],
+      );
       const makeDefault = input.is_default ?? existing.length === 0;
-      if (makeDefault) await tx.query("UPDATE addresses SET is_default = false WHERE company_id = $1 AND kind = $2", [companyId, input.kind]);
+      if (makeDefault)
+        await tx.query("UPDATE addresses SET is_default = false WHERE company_id = $1 AND kind = $2", [
+          companyId,
+          input.kind,
+        ]);
       const id = newId();
       await tx.query(
         `INSERT INTO addresses (id, organization_id, company_id, kind, line1, line2, city, state_code, postal_code, country, is_default)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-        [id, ctx.orgId, companyId, input.kind, input.line1, input.line2 ?? null, input.city, input.state_code ?? null, input.postal_code ?? null, input.country ?? "IN", makeDefault],
+        [
+          id,
+          ctx.orgId,
+          companyId,
+          input.kind,
+          input.line1,
+          input.line2 ?? null,
+          input.city,
+          input.state_code ?? null,
+          input.postal_code ?? null,
+          input.country ?? "IN",
+          makeDefault,
+        ],
       );
-      await writeAudit(tx, ctx, { action: "company.address_added", entityType: "company", entityId: companyId, changes: { address_id: id, ...input } });
-      return (await tx.query("SELECT id, kind, line1, line2, city, state_code, postal_code, country, is_default FROM addresses WHERE id = $1", [id])).rows[0];
+      await writeAudit(tx, ctx, {
+        action: "company.address_added",
+        entityType: "company",
+        entityId: companyId,
+        changes: { address_id: id, ...input },
+      });
+      return (
+        await tx.query(
+          "SELECT id, kind, line1, line2, city, state_code, postal_code, country, is_default FROM addresses WHERE id = $1",
+          [id],
+        )
+      ).rows[0];
     });
   }
 
@@ -362,7 +434,11 @@ export class CompanyService {
       await this.writableCompany(tx, ctx, before.company_id);
       const merged = { ...before, ...patch };
       validateAddress(merged);
-      if (patch.is_default) await tx.query("UPDATE addresses SET is_default = false WHERE company_id = $1 AND kind = $2 AND id <> $3", [before.company_id, merged.kind, addressId]);
+      if (patch.is_default)
+        await tx.query(
+          "UPDATE addresses SET is_default = false WHERE company_id = $1 AND kind = $2 AND id <> $3",
+          [before.company_id, merged.kind, addressId],
+        );
       const changes = diff(before, patch);
       if (Object.keys(changes).length) {
         const cols = Object.keys(changes);
@@ -370,9 +446,19 @@ export class CompanyService {
           `UPDATE addresses SET ${cols.map((c, i) => `${c} = $${i + 2}`).join(", ")} WHERE id = $1`,
           [addressId, ...cols.map((c) => changes[c]!.to)],
         );
-        await writeAudit(tx, ctx, { action: "company.address_updated", entityType: "company", entityId: before.company_id, changes: { address_id: addressId, ...changes } });
+        await writeAudit(tx, ctx, {
+          action: "company.address_updated",
+          entityType: "company",
+          entityId: before.company_id,
+          changes: { address_id: addressId, ...changes },
+        });
       }
-      return (await tx.query("SELECT id, kind, line1, line2, city, state_code, postal_code, country, is_default FROM addresses WHERE id = $1", [addressId])).rows[0];
+      return (
+        await tx.query(
+          "SELECT id, kind, line1, line2, city, state_code, postal_code, country, is_default FROM addresses WHERE id = $1",
+          [addressId],
+        )
+      ).rows[0];
     });
   }
 
@@ -382,7 +468,12 @@ export class CompanyService {
       if (!rows[0]) throw notFound("Address");
       await this.writableCompany(tx, ctx, rows[0].company_id);
       await tx.query("DELETE FROM addresses WHERE id = $1", [addressId]);
-      await writeAudit(tx, ctx, { action: "company.address_deleted", entityType: "company", entityId: rows[0].company_id, changes: { address_id: addressId } });
+      await writeAudit(tx, ctx, {
+        action: "company.address_deleted",
+        entityType: "company",
+        entityId: rows[0].company_id,
+        changes: { address_id: addressId },
+      });
     });
   }
 
@@ -467,7 +558,8 @@ export class CompanyService {
         activities,
         billing: {
           available: false,
-          message: "Quotations, invoices, payments and outstanding balance appear here once billing is enabled.",
+          message:
+            "Quotations, invoices, payments and outstanding balance appear here once billing is enabled.",
         },
       };
     });
@@ -478,10 +570,16 @@ export function validateAddress(a: Partial<AddressInput>) {
   const country = a.country ?? "IN";
   if (country === "IN") {
     if (!a.state_code)
-      throw validation("State is required for Indian addresses", [{ field: "state_code", code: "required", message: "Choose a state" }]);
+      throw validation("State is required for Indian addresses", [
+        { field: "state_code", code: "required", message: "Choose a state" },
+      ]);
     if (!GST_STATES[a.state_code])
-      throw validation("Unknown state code", [{ field: "state_code", code: "invalid_state", message: "Use a GST state code such as 29" }]);
+      throw validation("Unknown state code", [
+        { field: "state_code", code: "invalid_state", message: "Use a GST state code such as 29" },
+      ]);
     if (a.postal_code && !/^[1-9][0-9]{5}$/.test(a.postal_code))
-      throw validation("Enter a 6-digit PIN code", [{ field: "postal_code", code: "invalid", message: "Enter a 6-digit PIN code" }]);
+      throw validation("Enter a 6-digit PIN code", [
+        { field: "postal_code", code: "invalid", message: "Enter a 6-digit PIN code" },
+      ]);
   }
 }

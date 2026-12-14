@@ -66,13 +66,21 @@ export const LEAD_COLUMNS = `l.id, l.number, l.first_name, l.last_name, l.compan
   l.converted_company_id, l.converted_contact_id, l.converted_deal_id, l.archived_at, l.created_at, l.updated_at`;
 
 async function loadLead(tx: Tx, id: string, lock = false) {
-  const { rows } = await tx.query(`SELECT ${LEAD_COLUMNS} FROM leads l WHERE l.id = $1${lock ? " FOR UPDATE" : ""}`, [id]);
+  const { rows } = await tx.query(
+    `SELECT ${LEAD_COLUMNS} FROM leads l WHERE l.id = $1${lock ? " FOR UPDATE" : ""}`,
+    [id],
+  );
   if (!rows[0]) throw notFound("Lead");
   return rows[0];
 }
 
 /** Same email as an open lead or an existing contact; same phone as an open lead. */
-async function findLeadDuplicates(tx: Tx, email: string | null | undefined, phone: string | null | undefined, exceptId?: string) {
+async function findLeadDuplicates(
+  tx: Tx,
+  email: string | null | undefined,
+  phone: string | null | undefined,
+  exceptId?: string,
+) {
   const out: DuplicateCandidate[] = [];
   if (email) {
     const { rows } = await tx.query(
@@ -80,10 +88,22 @@ async function findLeadDuplicates(tx: Tx, email: string | null | undefined, phon
         WHERE email = $1 AND archived_at IS NULL AND status NOT IN ('converted', 'lost') AND ($2::uuid IS NULL OR id <> $2) LIMIT 3`,
       [email, exceptId ?? null],
     );
-    out.push(...rows.map((r) => ({ type: "lead", id: r.id, label: `${r.number} ${r.first_name} ${r.last_name ?? ""}`.trim(), reason: "Open lead with the same email" })));
+    out.push(
+      ...rows.map((r) => ({
+        type: "lead",
+        id: r.id,
+        label: `${r.number} ${r.first_name} ${r.last_name ?? ""}`.trim(),
+        reason: "Open lead with the same email",
+      })),
+    );
     const contact = await findContactByEmail(tx, email);
     if (contact)
-      out.push({ type: "contact", id: contact.id, label: `${contact.first_name} ${contact.last_name ?? ""}`.trim(), reason: "Existing contact with the same email" });
+      out.push({
+        type: "contact",
+        id: contact.id,
+        label: `${contact.first_name} ${contact.last_name ?? ""}`.trim(),
+        reason: "Existing contact with the same email",
+      });
   }
   if (phone) {
     const { rows } = await tx.query(
@@ -92,16 +112,26 @@ async function findLeadDuplicates(tx: Tx, email: string | null | undefined, phon
       [phone, exceptId ?? null],
     );
     for (const r of rows)
-      if (!out.some((c) => c.id === r.id)) out.push({ type: "lead", id: r.id, label: `${r.number} ${r.first_name}`, reason: "Open lead with the same phone" });
+      if (!out.some((c) => c.id === r.id))
+        out.push({
+          type: "lead",
+          id: r.id,
+          label: `${r.number} ${r.first_name}`,
+          reason: "Open lead with the same phone",
+        });
   }
   return out;
 }
 
 function validateLeadFields(input: Partial<LeadInput>) {
   if (input.state_code && !GST_STATES[input.state_code])
-    throw validation("Unknown state code", [{ field: "state_code", code: "invalid_state", message: "Use a GST state code such as 29" }]);
+    throw validation("Unknown state code", [
+      { field: "state_code", code: "invalid_state", message: "Use a GST state code such as 29" },
+    ]);
   if (input.status === "lost" && !input.lost_reason?.trim())
-    throw validation("Give a reason for marking the lead lost", [{ field: "lost_reason", code: "required", message: "Enter why the lead was lost" }]);
+    throw validation("Give a reason for marking the lead lost", [
+      { field: "lost_reason", code: "required", message: "Enter why the lead was lost" },
+    ]);
 }
 
 async function insertLead(tx: Tx, ctx: RequestContext, ownerId: string, input: LeadInput): Promise<string> {
@@ -112,20 +142,52 @@ async function insertLead(tx: Tx, ctx: RequestContext, ownerId: string, input: L
        website, source, status, industry, company_size, country, state_code, city, description, score, lost_reason,
        next_follow_up_at, owner_member_id, created_by, updated_by)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$24)`,
-    [id, ctx.orgId, number, input.first_name, input.last_name ?? null, input.company_name ?? null, input.email ?? null,
-      input.phone ?? null, input.alternate_phone ?? null, input.job_title ?? null, input.website ?? null, input.source ?? null,
-      input.status ?? "new", input.industry ?? null, input.company_size ?? null, input.country ?? "IN", input.state_code ?? null,
-      input.city ?? null, input.description ?? null, input.score ?? 0, input.status === "lost" ? input.lost_reason : null,
-      input.next_follow_up_at ?? null, ownerId, ctx.userId],
+    [
+      id,
+      ctx.orgId,
+      number,
+      input.first_name,
+      input.last_name ?? null,
+      input.company_name ?? null,
+      input.email ?? null,
+      input.phone ?? null,
+      input.alternate_phone ?? null,
+      input.job_title ?? null,
+      input.website ?? null,
+      input.source ?? null,
+      input.status ?? "new",
+      input.industry ?? null,
+      input.company_size ?? null,
+      input.country ?? "IN",
+      input.state_code ?? null,
+      input.city ?? null,
+      input.description ?? null,
+      input.score ?? 0,
+      input.status === "lost" ? input.lost_reason : null,
+      input.next_follow_up_at ?? null,
+      ownerId,
+      ctx.userId,
+    ],
   );
   if (input.tags?.length) await setTags(tx, ctx.orgId, "lead", id, input.tags);
   const { tags: _t, confirm_duplicate: _c, ...audited } = input;
-  await writeAudit(tx, ctx, { action: "lead.created", entityType: "lead", entityId: id, changes: { ...audited, number } });
+  await writeAudit(tx, ctx, {
+    action: "lead.created",
+    entityType: "lead",
+    entityId: id,
+    changes: { ...audited, number },
+  });
   await enqueueEvent(tx, ctx, {
     type: "lead.created",
     subjectType: "lead",
     subjectId: id,
-    data: { lead_id: id, number, email: input.email ?? null, source: input.source ?? null, owner_member_id: ownerId },
+    data: {
+      lead_id: id,
+      number,
+      email: input.email ?? null,
+      source: input.source ?? null,
+      owner_member_id: ownerId,
+    },
   });
   return id;
 }
@@ -192,7 +254,9 @@ export class LeadService {
       }
       if (query.follow_up_due) {
         params.push(this.clock.now());
-        where.push(`l.next_follow_up_at <= $${params.length} AND l.status NOT IN ('converted', 'lost', 'unqualified')`);
+        where.push(
+          `l.next_follow_up_at <= $${params.length} AND l.status NOT IN ('converted', 'lost', 'unqualified')`,
+        );
       }
       where.push(tagFilter(query.tag, "lead", "l", params));
       where.push(cursorFilter(decodeCursor(query.cursor), "l", params));
@@ -240,29 +304,49 @@ export class LeadService {
       assertReadable(owners, before.owner_member_id, "Lead");
       await assertWritable(tx, grants, ctx.memberId, "lead:write", before.owner_member_id);
       if (before.status === "converted")
-        throw new AppError("invalid_state_transition", "A converted lead is read-only; edit the company, contact or deal instead");
+        throw new AppError(
+          "invalid_state_transition",
+          "A converted lead is read-only; edit the company, contact or deal instead",
+        );
       const { tags, confirm_duplicate, ...fields } = patch;
       const nextStatus = fields.status ?? before.status;
-      validateLeadFields({ ...fields, status: nextStatus, lost_reason: fields.lost_reason ?? before.lost_reason });
+      validateLeadFields({
+        ...fields,
+        status: nextStatus,
+        lost_reason: fields.lost_reason ?? before.lost_reason,
+      });
       if (nextStatus !== "lost") fields.lost_reason = null;
       if (fields.owner_member_id && fields.owner_member_id !== before.owner_member_id)
         await assertAssignableOwner(tx, grants, ctx.memberId, "lead:write", fields.owner_member_id);
-      const emailChanged = fields.email && fields.email.toLowerCase() !== String(before.email ?? "").toLowerCase();
+      const emailChanged =
+        fields.email && fields.email.toLowerCase() !== String(before.email ?? "").toLowerCase();
       const phoneChanged = fields.phone && fields.phone !== before.phone;
       if (!confirm_duplicate && (emailChanged || phoneChanged)) {
-        const dups = await findLeadDuplicates(tx, emailChanged ? fields.email : null, phoneChanged ? fields.phone : null, id);
+        const dups = await findLeadDuplicates(
+          tx,
+          emailChanged ? fields.email : null,
+          phoneChanged ? fields.phone : null,
+          id,
+        );
         if (dups.length) throw possibleDuplicate(dups);
       }
       const normalized: Record<string, unknown> = { ...fields };
-      if (normalized.next_follow_up_at) normalized.next_follow_up_at = new Date(String(normalized.next_follow_up_at));
+      if (normalized.next_follow_up_at)
+        normalized.next_follow_up_at = new Date(String(normalized.next_follow_up_at));
       const changes = diff(before, normalized);
       // Date objects never compare equal; drop unchanged timestamps.
       for (const [k, v] of Object.entries(changes))
-        if (v.from instanceof Date && v.to instanceof Date && v.from.getTime() === v.to.getTime()) delete changes[k];
+        if (v.from instanceof Date && v.to instanceof Date && v.from.getTime() === v.to.getTime())
+          delete changes[k];
       if (Object.keys(changes).length) {
         const set = setClause(changes, ctx.userId);
         await tx.query(`UPDATE leads SET ${set.sql} WHERE id = $1`, [id, ...set.values]);
-        await writeAudit(tx, ctx, { action: changes.owner_member_id ? "lead.assigned" : "lead.updated", entityType: "lead", entityId: id, changes });
+        await writeAudit(tx, ctx, {
+          action: changes.owner_member_id ? "lead.assigned" : "lead.updated",
+          entityType: "lead",
+          entityId: id,
+          changes,
+        });
         if (changes.status)
           await enqueueEvent(tx, ctx, {
             type: "lead.status_changed",
@@ -283,8 +367,15 @@ export class LeadService {
       const lead = await loadLead(tx, id, true);
       assertReadable(owners, lead.owner_member_id, "Lead");
       await assertWritable(tx, grants, ctx.memberId, "lead:delete", lead.owner_member_id);
-      await tx.query(`UPDATE leads SET archived_at = ${archived ? "now()" : "NULL"}, updated_by = $2 WHERE id = $1`, [id, ctx.userId]);
-      await writeAudit(tx, ctx, { action: archived ? "lead.archived" : "lead.restored", entityType: "lead", entityId: id });
+      await tx.query(
+        `UPDATE leads SET archived_at = ${archived ? "now()" : "NULL"}, updated_by = $2 WHERE id = $1`,
+        [id, ctx.userId],
+      );
+      await writeAudit(tx, ctx, {
+        action: archived ? "lead.archived" : "lead.restored",
+        entityType: "lead",
+        entityId: id,
+      });
       return loadLead(tx, id);
     });
   }
@@ -303,17 +394,26 @@ export class LeadService {
       const lead = await loadLead(tx, id, true);
       assertReadable(owners, lead.owner_member_id, "Lead");
       await assertWritable(tx, grants, ctx.memberId, "lead:convert", lead.owner_member_id);
-      if (lead.archived_at) throw new AppError("invalid_state_transition", "Restore the lead before converting it");
-      if (lead.status === "converted") throw new AppError("invalid_state_transition", "This lead is already converted");
+      if (lead.archived_at)
+        throw new AppError("invalid_state_transition", "Restore the lead before converting it");
+      if (lead.status === "converted")
+        throw new AppError("invalid_state_transition", "This lead is already converted");
       if (lead.status !== "qualified")
-        throw new AppError("invalid_state_transition", "Only qualified leads can be converted. Mark the lead qualified first.");
+        throw new AppError(
+          "invalid_state_transition",
+          "Only qualified leads can be converted. Mark the lead qualified first.",
+        );
 
       // ---- company
       let companyId: string;
       if (input.company.mode === "existing") {
         const company = await loadCompany(tx, input.company.id);
-        if (!canSee(await ownersFor(tx, grants, ctx.memberId, "company:read"), company.owner_member_id)) throw notFound("Company");
-        if (company.archived_at) throw validation("The company is archived", [{ field: "company.id", code: "archived", message: "Restore the company first" }]);
+        if (!canSee(await ownersFor(tx, grants, ctx.memberId, "company:read"), company.owner_member_id))
+          throw notFound("Company");
+        if (company.archived_at)
+          throw validation("The company is archived", [
+            { field: "company.id", code: "archived", message: "Restore the company first" },
+          ]);
         companyId = company.id;
       } else {
         if (!grants.scope("company:write")) throw forbidden("You need company:write to create a company");
@@ -322,7 +422,10 @@ export class LeadService {
         companyId = await insertCompany(tx, ctx, grants, {
           ...fields,
           name,
-          website: fields.website ?? lead.website ?? (domainFromEmail(lead.email) ? `https://${domainFromEmail(lead.email)}` : null),
+          website:
+            fields.website ??
+            lead.website ??
+            (domainFromEmail(lead.email) ? `https://${domainFromEmail(lead.email)}` : null),
           industry: fields.industry ?? lead.industry,
           company_size: fields.company_size ?? lead.company_size,
           state_code: fields.state_code ?? (fields.gstin ? undefined : lead.state_code),
@@ -335,10 +438,18 @@ export class LeadService {
       let contactId: string;
       if (input.contact.mode === "existing") {
         const contact = await loadContact(tx, input.contact.id);
-        if (!canSee(await ownersFor(tx, grants, ctx.memberId, "contact:read"), contact.owner_member_id)) throw notFound("Contact");
+        if (!canSee(await ownersFor(tx, grants, ctx.memberId, "contact:read"), contact.owner_member_id))
+          throw notFound("Contact");
         if (contact.company_id && contact.company_id !== companyId)
-          throw validation("The contact belongs to another company", [{ field: "contact.id", code: "company_mismatch", message: "Choose a contact of this company" }]);
-        if (!contact.company_id) await tx.query("UPDATE contacts SET company_id = $2, updated_by = $3 WHERE id = $1", [contact.id, companyId, ctx.userId]);
+          throw validation("The contact belongs to another company", [
+            { field: "contact.id", code: "company_mismatch", message: "Choose a contact of this company" },
+          ]);
+        if (!contact.company_id)
+          await tx.query("UPDATE contacts SET company_id = $2, updated_by = $3 WHERE id = $1", [
+            contact.id,
+            companyId,
+            ctx.userId,
+          ]);
         contactId = contact.id;
       } else {
         if (!grants.scope("contact:write")) throw forbidden("You need contact:write to create a contact");
@@ -386,8 +497,18 @@ export class LeadService {
         [id, contactId, companyId, dealId],
       );
       const result = { lead_id: id, company_id: companyId, contact_id: contactId, deal_id: dealId };
-      await writeAudit(tx, ctx, { action: "lead.converted", entityType: "lead", entityId: id, changes: result });
-      await enqueueEvent(tx, ctx, { type: "lead.converted", subjectType: "lead", subjectId: id, data: { ...result, number: lead.number } });
+      await writeAudit(tx, ctx, {
+        action: "lead.converted",
+        entityType: "lead",
+        entityId: id,
+        changes: result,
+      });
+      await enqueueEvent(tx, ctx, {
+        type: "lead.converted",
+        subjectType: "lead",
+        subjectId: id,
+        data: { ...result, number: lead.number },
+      });
       return {
         lead: await loadLead(tx, id),
         company: await loadCompany(tx, companyId),
@@ -412,11 +533,18 @@ export class LeadService {
       const header = table[0]!.map((h) => h.trim().toLowerCase().replace(/\s+/g, "_"));
       const unknown = header.filter((h) => h && !(IMPORT_COLUMNS as readonly string[]).includes(h));
       if (!header.includes("first_name"))
-        throw validation("The file needs a first_name column", [{ field: "csv", code: "missing_column", message: `Columns: ${IMPORT_COLUMNS.join(", ")}` }]);
+        throw validation("The file needs a first_name column", [
+          { field: "csv", code: "missing_column", message: `Columns: ${IMPORT_COLUMNS.join(", ")}` },
+        ]);
       const rows = table.slice(1).filter((r) => r.some((c) => c.trim() !== ""));
       if (rows.length > MAX_IMPORT_ROWS) throw validation(`Import at most ${MAX_IMPORT_ROWS} rows at a time`);
 
-      const report: { row: number; status: "created" | "valid" | "error" | "duplicate"; messages: string[]; lead_id?: string }[] = [];
+      const report: {
+        row: number;
+        status: "created" | "valid" | "error" | "duplicate";
+        messages: string[];
+        lead_id?: string;
+      }[] = [];
       const seenEmail = new Set<string>();
       const seenPhone = new Set<string>();
       for (const [i, cells] of rows.entries()) {
@@ -427,9 +555,11 @@ export class LeadService {
         });
         const messages: string[] = [];
         if (!rec.first_name) messages.push("first_name is required");
-        if (rec.first_name && rec.first_name.length > 100) messages.push("first_name is longer than 100 characters");
+        if (rec.first_name && rec.first_name.length > 100)
+          messages.push("first_name is longer than 100 characters");
         if (rec.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rec.email)) messages.push("email is not valid");
-        if (rec.state_code && !GST_STATES[rec.state_code]) messages.push("state_code is not a GST state code");
+        if (rec.state_code && !GST_STATES[rec.state_code])
+          messages.push("state_code is not a GST state code");
         if (messages.length) {
           report.push({ row: rowNumber, status: "error", messages });
           continue;
@@ -441,7 +571,11 @@ export class LeadService {
         }
         const dups = await findLeadDuplicates(tx, email, rec.phone);
         if (dups.length) {
-          report.push({ row: rowNumber, status: "duplicate", messages: dups.map((d) => `${d.reason}: ${d.label}`) });
+          report.push({
+            row: rowNumber,
+            status: "duplicate",
+            messages: dups.map((d) => `${d.reason}: ${d.label}`),
+          });
           continue;
         }
         if (email) seenEmail.add(email);
@@ -476,7 +610,13 @@ export class LeadService {
         duplicates: count("duplicate"),
         ignored_columns: unknown,
       };
-      if (!input.dry_run) await writeAudit(tx, ctx, { action: "lead.imported", entityType: "lead", entityId: null, changes: summary });
+      if (!input.dry_run)
+        await writeAudit(tx, ctx, {
+          action: "lead.imported",
+          entityType: "lead",
+          entityId: null,
+          changes: summary,
+        });
       return { summary, rows: report };
     });
   }

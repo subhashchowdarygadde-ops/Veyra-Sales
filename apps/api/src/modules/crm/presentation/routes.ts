@@ -80,8 +80,16 @@ const CompanyFields = {
   website: Url,
   industry: optText(100),
   company_size: CompanySize.nullish(),
-  gst_treatment: z.enum(["registered", "unregistered", "composition", "sez", "overseas", "consumer"]).optional(),
-  gstin: z.string().trim().toUpperCase().length(15).nullish().or(z.literal("").transform(() => null)),
+  gst_treatment: z
+    .enum(["registered", "unregistered", "composition", "sez", "overseas", "consumer"])
+    .optional(),
+  gstin: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .length(15)
+    .nullish()
+    .or(z.literal("").transform(() => null)),
   pan: z
     .string()
     .trim()
@@ -153,7 +161,10 @@ const DealFields = {
   pipeline_id: Id.optional(),
   stage_id: Id.optional(),
   value: Money.optional(),
-  currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+  currency: z
+    .string()
+    .regex(/^[A-Z]{3}$/)
+    .optional(),
   expected_close_date: DateOnly.nullish(),
   source: optText(60),
   description: optText(5000),
@@ -181,8 +192,10 @@ const StageFields = {
 
 export const crmRoutes: FastifyPluginAsync<CrmRouteDeps> = async (app, deps) => {
   const r = app.withTypeProvider<ZodTypeProvider>();
-  const page = <T>(req: Parameters<typeof ok>[0], p: { items: T[]; has_more: boolean; next_cursor: string | null }) =>
-    ok(req, p.items, { has_more: p.has_more, next_cursor: p.next_cursor });
+  const page = <T>(
+    req: Parameters<typeof ok>[0],
+    p: { items: T[]; has_more: boolean; next_cursor: string | null },
+  ) => ok(req, p.items, { has_more: p.has_more, next_cursor: p.next_cursor });
 
   // ---------------------------------------------------------------- companies
   r.get(
@@ -201,7 +214,12 @@ export const crmRoutes: FastifyPluginAsync<CrmRouteDeps> = async (app, deps) => 
   );
   r.post(
     "/companies",
-    { schema: { tags: ["crm"], body: z.object({ ...CompanyFields, confirm_duplicate: z.boolean().optional() }).strict() } },
+    {
+      schema: {
+        tags: ["crm"],
+        body: z.object({ ...CompanyFields, confirm_duplicate: z.boolean().optional() }).strict(),
+      },
+    },
     async (req, reply) => {
       reply.code(201);
       return ok(req, await deps.companies.create(requireTenant(req), req.body));
@@ -248,10 +266,14 @@ export const crmRoutes: FastifyPluginAsync<CrmRouteDeps> = async (app, deps) => 
     { schema: { tags: ["crm"], querystring: z.object({ ...ListBase, company_id: Id.optional() }) } },
     async (req) => page(req, await deps.contacts.list(requireTenant(req), req.query)),
   );
-  r.post("/contacts", { schema: { tags: ["crm"], body: z.object(ContactFields).strict() } }, async (req, reply) => {
-    reply.code(201);
-    return ok(req, await deps.contacts.create(requireTenant(req), req.body));
-  });
+  r.post(
+    "/contacts",
+    { schema: { tags: ["crm"], body: z.object(ContactFields).strict() } },
+    async (req, reply) => {
+      reply.code(201);
+      return ok(req, await deps.contacts.create(requireTenant(req), req.body));
+    },
+  );
   r.get("/contacts/:id", { schema: { tags: ["crm"], params: IdParams } }, async (req) =>
     ok(req, await deps.contacts.get(requireTenant(req), req.params.id)),
   );
@@ -285,7 +307,12 @@ export const crmRoutes: FastifyPluginAsync<CrmRouteDeps> = async (app, deps) => 
   );
   r.post(
     "/leads",
-    { schema: { tags: ["crm"], body: z.object({ ...LeadFields, confirm_duplicate: z.boolean().optional() }).strict() } },
+    {
+      schema: {
+        tags: ["crm"],
+        body: z.object({ ...LeadFields, confirm_duplicate: z.boolean().optional() }).strict(),
+      },
+    },
     async (req, reply) => {
       reply.code(201);
       return ok(req, await deps.leads.create(requireTenant(req), req.body));
@@ -363,7 +390,10 @@ export const crmRoutes: FastifyPluginAsync<CrmRouteDeps> = async (app, deps) => 
                 pipeline_id: Id.optional(),
                 stage_id: Id.optional(),
                 value: Money.optional(),
-                currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+                currency: z
+                  .string()
+                  .regex(/^[A-Z]{3}$/)
+                  .optional(),
                 expected_close_date: DateOnly.nullish(),
                 owner_member_id: Id.optional(),
               })
@@ -549,10 +579,14 @@ export const crmRoutes: FastifyPluginAsync<CrmRouteDeps> = async (app, deps) => 
   r.get("/activities/summary", { schema: { tags: ["crm"] } }, async (req) =>
     ok(req, await deps.activities.summary(requireTenant(req))),
   );
-  r.post("/activities", { schema: { tags: ["crm"], body: z.object(ActivityFields).strict() } }, async (req, reply) => {
-    reply.code(201);
-    return ok(req, await deps.activities.create(requireTenant(req), req.body));
-  });
+  r.post(
+    "/activities",
+    { schema: { tags: ["crm"], body: z.object(ActivityFields).strict() } },
+    async (req, reply) => {
+      reply.code(201);
+      return ok(req, await deps.activities.create(requireTenant(req), req.body));
+    },
+  );
   r.get("/activities/:id", { schema: { tags: ["crm"], params: IdParams } }, async (req) =>
     ok(req, await deps.activities.get(requireTenant(req), req.params.id)),
   );
@@ -582,16 +616,29 @@ export const crmRoutes: FastifyPluginAsync<CrmRouteDeps> = async (app, deps) => 
         schema: {
           tags: ["crm"],
           params: IdParams,
-          body: z.object({ outcome: optText(2000) }).strict().optional(),
+          body: z
+            .object({ outcome: optText(2000) })
+            .strict()
+            .optional(),
         },
       },
       async (req) =>
-        ok(req, await deps.activities.setStatus(requireTenant(req), req.params.id, status, req.body?.outcome ?? null)),
+        ok(
+          req,
+          await deps.activities.setStatus(
+            requireTenant(req),
+            req.params.id,
+            status,
+            req.body?.outcome ?? null,
+          ),
+        ),
     );
   }
 
   // ---------------------------------------------------------------- tags & exports
-  r.get("/tags", { schema: { tags: ["crm"] } }, async (req) => ok(req, await deps.tags.list(requireTenant(req))));
+  r.get("/tags", { schema: { tags: ["crm"] } }, async (req) =>
+    ok(req, await deps.tags.list(requireTenant(req))),
+  );
 
   r.get(
     "/exports/:entity",

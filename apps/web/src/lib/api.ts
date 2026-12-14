@@ -7,6 +7,8 @@ export interface ApiErrorDetail {
   field?: string;
   code: string;
   message: string;
+  /** Related record, e.g. the existing record behind a duplicate warning. */
+  ref?: { type: string; id: string; label: string };
 }
 
 export class ApiError extends Error {
@@ -18,6 +20,11 @@ export class ApiError extends Error {
     readonly requestId?: string,
   ) {
     super(message);
+  }
+
+  /** Possible-duplicate or duplicate details that point at existing records. */
+  duplicates(): ApiErrorDetail[] {
+    return this.details.filter((d) => (d.code === "possible_duplicate" || d.code === "duplicate") && d.ref);
   }
 
   /** Map of field -> first message, for inline form errors. */
@@ -36,11 +43,25 @@ function csrfToken(): string | undefined {
     ?.split("=")[1];
 }
 
+export interface Envelope<T> {
+  data: T;
+  meta: { request_id: string; has_more?: boolean; next_cursor?: string | null };
+}
+
 export async function api<T>(
   method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
   path: string,
   body?: unknown,
 ): Promise<T> {
+  return (await apiEnvelope<T>(method, path, body))?.data as T;
+}
+
+/** Same as `api` but returns the whole envelope (for list metadata such as next_cursor). */
+export async function apiEnvelope<T>(
+  method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
+  path: string,
+  body?: unknown,
+): Promise<Envelope<T>> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const csrf = csrfToken();
@@ -60,7 +81,7 @@ export async function api<T>(
       "Could not reach VEYRA Sales. Check your connection and try again.",
     );
   }
-  if (res.status === 204) return undefined as T;
+  if (res.status === 204) return undefined as unknown as Envelope<T>;
   const json = await res.json().catch(() => null);
   if (!res.ok) {
     const e = json?.error;
@@ -72,7 +93,7 @@ export async function api<T>(
       e?.request_id,
     );
   }
-  return json.data as T;
+  return json as Envelope<T>;
 }
 
 export const apiGet = <T>(path: string) => api<T>("GET", path);

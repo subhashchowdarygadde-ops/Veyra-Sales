@@ -50,9 +50,13 @@ export async function loadContact(tx: Tx, id: string) {
 async function assertCompanyExists(tx: Tx, companyId: string) {
   const { rows } = await tx.query("SELECT archived_at FROM companies WHERE id = $1", [companyId]);
   if (!rows[0])
-    throw validation("Company does not exist", [{ field: "company_id", code: "not_found", message: "Choose an existing company" }]);
+    throw validation("Company does not exist", [
+      { field: "company_id", code: "not_found", message: "Choose an existing company" },
+    ]);
   if (rows[0].archived_at)
-    throw validation("Company is archived", [{ field: "company_id", code: "archived", message: "Restore the company first" }]);
+    throw validation("Company is archived", [
+      { field: "company_id", code: "archived", message: "Restore the company first" },
+    ]);
 }
 
 /** Contact email is a hard duplicate: one person, one contact record per organization. */
@@ -64,7 +68,12 @@ export async function findContactByEmail(tx: Tx, email: string, exceptId?: strin
   return rows[0] ?? null;
 }
 
-export async function insertContact(tx: Tx, ctx: RequestContext, grants: Grants, input: ContactInput): Promise<string> {
+export async function insertContact(
+  tx: Tx,
+  ctx: RequestContext,
+  grants: Grants,
+  input: ContactInput,
+): Promise<string> {
   const ownerId = input.owner_member_id ?? ctx.memberId;
   await assertAssignableOwner(tx, grants, ctx.memberId, "contact:write", ownerId);
   if (input.company_id) await assertCompanyExists(tx, input.company_id);
@@ -81,9 +90,15 @@ export async function insertContact(tx: Tx, ctx: RequestContext, grants: Grants,
   // The first contact of a company becomes its primary contact.
   let isPrimary = input.is_primary ?? false;
   if (input.company_id) {
-    const { rows } = await tx.query("SELECT 1 FROM contacts WHERE company_id = $1 AND is_primary AND archived_at IS NULL", [input.company_id]);
+    const { rows } = await tx.query(
+      "SELECT 1 FROM contacts WHERE company_id = $1 AND is_primary AND archived_at IS NULL",
+      [input.company_id],
+    );
     if (!rows[0] && input.is_primary === undefined) isPrimary = true;
-    if (rows[0] && isPrimary) await tx.query("UPDATE contacts SET is_primary = false WHERE company_id = $1 AND is_primary", [input.company_id]);
+    if (rows[0] && isPrimary)
+      await tx.query("UPDATE contacts SET is_primary = false WHERE company_id = $1 AND is_primary", [
+        input.company_id,
+      ]);
   } else if (isPrimary) {
     throw validation("Only a contact linked to a company can be its primary contact");
   }
@@ -93,21 +108,46 @@ export async function insertContact(tx: Tx, ctx: RequestContext, grants: Grants,
       `INSERT INTO contacts (id, organization_id, company_id, first_name, last_name, email, phone, job_title, department,
          linkedin_url, is_primary, description, owner_member_id, created_by, updated_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14)`,
-      [id, ctx.orgId, input.company_id ?? null, input.first_name, input.last_name ?? null, input.email ?? null, input.phone ?? null,
-        input.job_title ?? null, input.department ?? null, input.linkedin_url ?? null, isPrimary, input.description ?? null, ownerId, ctx.userId],
+      [
+        id,
+        ctx.orgId,
+        input.company_id ?? null,
+        input.first_name,
+        input.last_name ?? null,
+        input.email ?? null,
+        input.phone ?? null,
+        input.job_title ?? null,
+        input.department ?? null,
+        input.linkedin_url ?? null,
+        isPrimary,
+        input.description ?? null,
+        ownerId,
+        ctx.userId,
+      ],
     );
   } catch (err) {
-    if (isUniqueViolation(err, "contacts_email_uniq")) throw new AppError("conflict", "A contact with this email already exists");
+    if (isUniqueViolation(err, "contacts_email_uniq"))
+      throw new AppError("conflict", "A contact with this email already exists");
     throw err;
   }
   if (input.tags?.length) await setTags(tx, ctx.orgId, "contact", id, input.tags);
   const { tags: _t, ...audited } = input;
-  await writeAudit(tx, ctx, { action: "contact.created", entityType: "contact", entityId: id, changes: audited });
+  await writeAudit(tx, ctx, {
+    action: "contact.created",
+    entityType: "contact",
+    entityId: id,
+    changes: audited,
+  });
   await enqueueEvent(tx, ctx, {
     type: "contact.created",
     subjectType: "contact",
     subjectId: id,
-    data: { contact_id: id, company_id: input.company_id ?? null, email: input.email ?? null, owner_member_id: ownerId },
+    data: {
+      contact_id: id,
+      company_id: input.company_id ?? null,
+      email: input.email ?? null,
+      owner_member_id: ownerId,
+    },
   });
   return id;
 }
@@ -135,7 +175,9 @@ export class ContactService {
       if (query.q) {
         params.push(likePattern(query.q));
         const p = `$${params.length}`;
-        where.push(`(ct.first_name || ' ' || coalesce(ct.last_name, '') ILIKE ${p} OR ct.email::text ILIKE ${p} OR ct.phone ILIKE ${p})`);
+        where.push(
+          `(ct.first_name || ' ' || coalesce(ct.last_name, '') ILIKE ${p} OR ct.email::text ILIKE ${p} OR ct.phone ILIKE ${p})`,
+        );
       }
       for (const col of ["company_id", "owner_member_id"] as const) {
         if (query[col]) {
@@ -187,20 +229,32 @@ export class ContactService {
       const { tags, ...fields } = patch;
       if (fields.owner_member_id && fields.owner_member_id !== before.owner_member_id)
         await assertAssignableOwner(tx, grants, ctx.memberId, "contact:write", fields.owner_member_id);
-      if (fields.company_id && fields.company_id !== before.company_id) await assertCompanyExists(tx, fields.company_id);
+      if (fields.company_id && fields.company_id !== before.company_id)
+        await assertCompanyExists(tx, fields.company_id);
       if (fields.email && fields.email.toLowerCase() !== String(before.email ?? "").toLowerCase()) {
         const existing = await findContactByEmail(tx, fields.email, id);
         if (existing)
           throw hardDuplicate("email", "A contact with this email already exists", {
-            type: "contact", id: existing.id, label: existing.first_name, reason: "Same email address",
+            type: "contact",
+            id: existing.id,
+            label: existing.first_name,
+            reason: "Same email address",
           });
       }
       const companyId = fields.company_id === undefined ? before.company_id : fields.company_id;
       if (fields.is_primary) {
         if (!companyId) throw validation("Only a contact linked to a company can be its primary contact");
-        await tx.query("UPDATE contacts SET is_primary = false WHERE company_id = $1 AND is_primary AND id <> $2", [companyId, id]);
+        await tx.query(
+          "UPDATE contacts SET is_primary = false WHERE company_id = $1 AND is_primary AND id <> $2",
+          [companyId, id],
+        );
       }
-      if (fields.company_id !== undefined && fields.company_id !== before.company_id && before.is_primary && fields.is_primary === undefined)
+      if (
+        fields.company_id !== undefined &&
+        fields.company_id !== before.company_id &&
+        before.is_primary &&
+        fields.is_primary === undefined
+      )
         fields.is_primary = false;
       const changes = diff(before, fields);
       if (Object.keys(changes).length) {
@@ -208,10 +262,16 @@ export class ContactService {
         try {
           await tx.query(`UPDATE contacts SET ${set.sql} WHERE id = $1`, [id, ...set.values]);
         } catch (err) {
-          if (isUniqueViolation(err, "contacts_email_uniq")) throw new AppError("conflict", "A contact with this email already exists");
+          if (isUniqueViolation(err, "contacts_email_uniq"))
+            throw new AppError("conflict", "A contact with this email already exists");
           throw err;
         }
-        await writeAudit(tx, ctx, { action: "contact.updated", entityType: "contact", entityId: id, changes });
+        await writeAudit(tx, ctx, {
+          action: "contact.updated",
+          entityType: "contact",
+          entityId: id,
+          changes,
+        });
       }
       if (tags) await setTags(tx, ctx.orgId, "contact", id, tags);
       return (await withTags(tx, "contact", [await loadContact(tx, id)]))[0];
@@ -231,7 +291,11 @@ export class ContactService {
         `UPDATE contacts SET archived_at = ${archived ? "now()" : "NULL"}, is_primary = CASE WHEN $3 THEN false ELSE is_primary END, updated_by = $2 WHERE id = $1`,
         [id, ctx.userId, archived],
       );
-      await writeAudit(tx, ctx, { action: archived ? "contact.archived" : "contact.restored", entityType: "contact", entityId: id });
+      await writeAudit(tx, ctx, {
+        action: archived ? "contact.archived" : "contact.restored",
+        entityType: "contact",
+        entityId: id,
+      });
       return loadContact(tx, id);
     });
   }

@@ -4,12 +4,16 @@ import Link from "next/link";
 import { CheckCircle2, Circle } from "lucide-react";
 import { useSession } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
-import { Loading, PageHeader, Section } from "@/components/ui";
+import { Loading, PageHeader, Panel, Section } from "@/components/ui";
+import { ActivityRow } from "@/components/crm/activity-panel";
+import { crmStyles as cs } from "@/components/crm/common";
+import type { Activity, Pipeline } from "@/lib/crm";
+import { formatMoney } from "@/lib/format";
 
 /**
- * Phase 1 dashboard: a real setup checklist driven by the organization's data.
- * Sales and billing metrics and the action center arrive with their modules (Phases 2–6);
- * no placeholder numbers are shown in the meantime.
+ * Dashboard: setup checklist and the CRM action center (activities due, follow-ups, pipeline),
+ * all computed from real data. Billing metrics arrive with the billing modules; no placeholder
+ * numbers are shown in the meantime.
  */
 export default function DashboardPage() {
   const { me, can } = useSession();
@@ -66,12 +70,110 @@ export default function DashboardPage() {
           )}
         </Section>
       ) : null}
-      <Section title="What's next">
-        <p className="muted" style={{ margin: 0 }}>
-          Leads, companies, contacts, deals and pipelines are the next modules to arrive. Your action center
-          (follow-ups due, deals without a next step, overdue invoices) will appear here as they do.
-        </p>
-      </Section>
+      <ActionCenter />
     </>
   );
+}
+
+interface BoardSummary {
+  stages: {
+    id: string;
+    name: string;
+    kind: string;
+    deal_count: number;
+    total_value: string;
+    weighted_value: string;
+  }[];
+}
+
+function ActionCenter() {
+  const { can } = useSession();
+  const canActivities = can("activity:read");
+  const summary = useResource<{ overdue: number; today: number; upcoming: number }>(
+    canActivities ? "/activities/summary" : null,
+  );
+  const due = useResource<Activity[]>(canActivities ? "/activities?view=today&limit=5" : null);
+  const overdue = useResource<Activity[]>(canActivities ? "/activities?view=overdue&limit=5" : null);
+  const followUps = useResource<unknown[]>(can("lead:read") ? "/leads?follow_up_due=true&limit=100" : null);
+  const pipelines = useResource<Pipeline[]>(can("deal:read") ? "/pipelines" : null);
+  const main = pipelines.data?.find((p) => p.is_default);
+  const board = useResource<BoardSummary>(main ? `/pipelines/${main.id}/board?per_stage=1` : null);
+  if (!canActivities && !can("deal:read")) return null;
+  const open = board.data?.stages.filter((s) => s.kind === "open") ?? [];
+  const sum = (key: "total_value" | "weighted_value") =>
+    open.reduce((acc, s) => addDecimalStrings(acc, s[key]), "0.00");
+  const reload = () => {
+    void due.reload();
+    void overdue.reload();
+    void summary.reload();
+  };
+
+  return (
+    <>
+      <dl className={cs.stats}>
+        {summary.data ? (
+          <>
+            <div className={cs.stat}>
+              <dt>Overdue</dt>
+              <dd style={{ color: summary.data.overdue ? "var(--danger-600)" : undefined }}>
+                {summary.data.overdue}
+              </dd>
+            </div>
+            <div className={cs.stat}>
+              <dt>Due today</dt>
+              <dd>{summary.data.today}</dd>
+            </div>
+          </>
+        ) : null}
+        {followUps.data ? (
+          <div className={cs.stat}>
+            <dt>Lead follow-ups due</dt>
+            <dd>
+              <Link href="/leads">{followUps.data.length >= 100 ? "100+" : followUps.data.length}</Link>
+            </dd>
+          </div>
+        ) : null}
+        {board.data ? (
+          <>
+            <div className={cs.stat}>
+              <dt>Open pipeline ({open.reduce((n, s) => n + s.deal_count, 0)} deals)</dt>
+              <dd>{formatMoney(sum("total_value"))}</dd>
+            </div>
+            <div className={cs.stat}>
+              <dt>Weighted pipeline</dt>
+              <dd>{formatMoney(sum("weighted_value"))}</dd>
+            </div>
+          </>
+        ) : null}
+      </dl>
+      {canActivities ? (
+        <Panel title="Needs your attention">
+          {(overdue.data?.length ?? 0) + (due.data?.length ?? 0) === 0 ? (
+            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+              Nothing overdue or due today. <Link href="/activities">See all activities</Link>
+            </p>
+          ) : (
+            <ul className={cs.timeline} aria-label="Needs your attention">
+              {[
+                ...(overdue.data ?? []),
+                ...(due.data ?? []).filter((a) => !overdue.data?.some((o) => o.id === a.id)),
+              ].map((a) => (
+                <ActivityRow key={a.id} a={a} onChanged={reload} showContext />
+              ))}
+            </ul>
+          )}
+        </Panel>
+      ) : null}
+    </>
+  );
+}
+
+/** Adds two non-negative 2-decimal strings exactly (display totals; no floats). */
+function addDecimalStrings(a: string, b: string): string {
+  const toCents = (x: string) => {
+    const [i = "0", f = ""] = x.split(".");
+    return BigInt(i) * 100n + BigInt((f + "00").slice(0, 2));
+  };
+  const cents = toCents(a) + toCents(b);
+  return `${cents / 100n}.${String(cents % 100n).padStart(2, "0")}`;
 }

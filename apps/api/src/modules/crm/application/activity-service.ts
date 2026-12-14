@@ -63,10 +63,19 @@ async function assertContext(tx: Tx, grants: Grants, memberId: string, input: Pa
   for (const c of CONTEXT) {
     const id = input[c.key];
     if (!id) continue;
-    const { rows } = await tx.query<{ owner_member_id: string }>(`SELECT owner_member_id FROM ${c.table} WHERE id = $1`, [id]);
+    const { rows } = await tx.query<{ owner_member_id: string }>(
+      `SELECT owner_member_id FROM ${c.table} WHERE id = $1`,
+      [id],
+    );
     const scope = grants.scope(c.permission);
-    if (!rows[0] || !scope || !canSee(await ownersFor(tx, grants, memberId, c.permission), rows[0].owner_member_id))
-      throw validation(`${c.label} not found`, [{ field: c.key, code: "not_found", message: `Choose an existing ${c.label.toLowerCase()}` }]);
+    if (
+      !rows[0] ||
+      !scope ||
+      !canSee(await ownersFor(tx, grants, memberId, c.permission), rows[0].owner_member_id)
+    )
+      throw validation(`${c.label} not found`, [
+        { field: c.key, code: "not_found", message: `Choose an existing ${c.label.toLowerCase()}` },
+      ]);
   }
 }
 
@@ -129,11 +138,18 @@ export class ActivityService {
       } else if (query.view === "completed") {
         where.push("a.status = 'completed' AND a.type <> 'note'");
       }
-      for (const col of ["type", "assigned_member_id", "lead_id", "contact_id", "company_id", "deal_id"] as const) {
+      for (const col of ["type", "assigned_member_id", "lead_id", "contact_id", "deal_id"] as const) {
         if (query[col]) {
           params.push(query[col]);
           where.push(`a.${col} = $${params.length}`);
         }
+      }
+      if (query.company_id) {
+        // A company's timeline includes activities on its contacts and deals.
+        params.push(query.company_id);
+        const p = `$${params.length}`;
+        where.push(`(a.company_id = ${p} OR a.contact_id IN (SELECT id FROM contacts WHERE company_id = ${p})
+                     OR a.deal_id IN (SELECT id FROM deals WHERE company_id = ${p}))`);
       }
       if (openView) {
         params.push(query.limit + 1);
@@ -177,7 +193,11 @@ export class ActivityService {
     return withTenant(this.db, ctx.orgId, async (tx) => {
       const grants = await loadGrants(tx, ctx.memberId);
       const activity = await loadActivity(tx, id);
-      assertReadable(await ownersFor(tx, grants, ctx.memberId, "activity:read"), activity.assigned_member_id, "Activity");
+      assertReadable(
+        await ownersFor(tx, grants, ctx.memberId, "activity:read"),
+        activity.assigned_member_id,
+        "Activity",
+      );
       return activity;
     });
   }
@@ -200,49 +220,94 @@ export class ActivityService {
         `INSERT INTO activities (id, organization_id, type, title, description, due_at, priority, status, reminder_at, completed_at,
            assigned_member_id, lead_id, contact_id, company_id, deal_id, created_at, created_by, updated_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$17)`,
-        [id, ctx.orgId, input.type, input.title, input.description ?? null, isNote ? null : (input.due_at ?? null),
-          input.priority ?? "normal", isNote ? "completed" : "open", isNote ? null : (input.reminder_at ?? null),
-          isNote ? now : null, assignee, input.lead_id ?? null, input.contact_id ?? null, input.company_id ?? null,
-          input.deal_id ?? null, now, ctx.userId],
+        [
+          id,
+          ctx.orgId,
+          input.type,
+          input.title,
+          input.description ?? null,
+          isNote ? null : (input.due_at ?? null),
+          input.priority ?? "normal",
+          isNote ? "completed" : "open",
+          isNote ? null : (input.reminder_at ?? null),
+          isNote ? now : null,
+          assignee,
+          input.lead_id ?? null,
+          input.contact_id ?? null,
+          input.company_id ?? null,
+          input.deal_id ?? null,
+          now,
+          ctx.userId,
+        ],
       );
-      await writeAudit(tx, ctx, { action: isNote ? "note.created" : "activity.created", entityType: "activity", entityId: id, changes: { ...input } });
+      await writeAudit(tx, ctx, {
+        action: isNote ? "note.created" : "activity.created",
+        entityType: "activity",
+        entityId: id,
+        changes: { ...input },
+      });
       return loadActivity(tx, id);
     });
   }
 
-  async update(ctx: RequestContext, id: string, patch: Partial<Omit<ActivityInput, "type">> & { outcome?: string | null }) {
+  async update(
+    ctx: RequestContext,
+    id: string,
+    patch: Partial<Omit<ActivityInput, "type">> & { outcome?: string | null },
+  ) {
     return withTenant(this.db, ctx.orgId, async (tx) => {
       const grants = await loadGrants(tx, ctx.memberId);
       const before = await loadActivity(tx, id, true);
-      assertReadable(await ownersFor(tx, grants, ctx.memberId, "activity:read"), before.assigned_member_id, "Activity");
+      assertReadable(
+        await ownersFor(tx, grants, ctx.memberId, "activity:read"),
+        before.assigned_member_id,
+        "Activity",
+      );
       await assertWritable(tx, grants, ctx.memberId, "activity:write", before.assigned_member_id);
       if (patch.assigned_member_id && patch.assigned_member_id !== before.assigned_member_id)
         await assertAssignableOwner(tx, grants, ctx.memberId, "activity:write", patch.assigned_member_id);
       await assertContext(tx, grants, ctx.memberId, patch);
       const merged = { ...before, ...patch };
-      if (!CONTEXT.some((c) => merged[c.key])) throw validation("An activity must stay linked to a lead, contact, company or deal");
+      if (!CONTEXT.some((c) => merged[c.key]))
+        throw validation("An activity must stay linked to a lead, contact, company or deal");
       const normalized: Record<string, unknown> = { ...patch };
       for (const k of ["due_at", "reminder_at"] as const) if (patch[k]) normalized[k] = new Date(patch[k]!);
       const changes = diff(before, normalized);
       for (const [k, v] of Object.entries(changes))
-        if (v.from instanceof Date && v.to instanceof Date && v.from.getTime() === v.to.getTime()) delete changes[k];
+        if (v.from instanceof Date && v.to instanceof Date && v.from.getTime() === v.to.getTime())
+          delete changes[k];
       if (Object.keys(changes).length) {
         const set = setClause(changes, ctx.userId);
         await tx.query(`UPDATE activities SET ${set.sql} WHERE id = $1`, [id, ...set.values]);
-        await writeAudit(tx, ctx, { action: "activity.updated", entityType: "activity", entityId: id, changes });
+        await writeAudit(tx, ctx, {
+          action: "activity.updated",
+          entityType: "activity",
+          entityId: id,
+          changes,
+        });
       }
       return loadActivity(tx, id);
     });
   }
 
   /** open -> completed | cancelled, and back to open. Completing a call/meeting on a lead stamps last contact. */
-  async setStatus(ctx: RequestContext, id: string, status: "open" | "completed" | "cancelled", outcome?: string | null) {
+  async setStatus(
+    ctx: RequestContext,
+    id: string,
+    status: "open" | "completed" | "cancelled",
+    outcome?: string | null,
+  ) {
     return withTenant(this.db, ctx.orgId, async (tx) => {
       const grants = await loadGrants(tx, ctx.memberId);
       const activity = await loadActivity(tx, id, true);
-      assertReadable(await ownersFor(tx, grants, ctx.memberId, "activity:read"), activity.assigned_member_id, "Activity");
+      assertReadable(
+        await ownersFor(tx, grants, ctx.memberId, "activity:read"),
+        activity.assigned_member_id,
+        "Activity",
+      );
       await assertWritable(tx, grants, ctx.memberId, "activity:write", activity.assigned_member_id);
-      if (activity.type === "note") throw new AppError("invalid_state_transition", "Notes do not have a status");
+      if (activity.type === "note")
+        throw new AppError("invalid_state_transition", "Notes do not have a status");
       if (activity.status === status) return activity;
       const now = this.clock.now();
       await tx.query(
@@ -250,8 +315,15 @@ export class ActivityService {
                 outcome = coalesce($4, outcome), updated_by = $5 WHERE id = $1`,
         [id, status, now, outcome ?? null, ctx.userId],
       );
-      if (status === "completed" && activity.lead_id && ["call", "meeting", "follow_up"].includes(activity.type))
-        await tx.query("UPDATE leads SET last_contacted_at = $2 WHERE id = $1 AND (last_contacted_at IS NULL OR last_contacted_at < $2)", [activity.lead_id, now]);
+      if (
+        status === "completed" &&
+        activity.lead_id &&
+        ["call", "meeting", "follow_up"].includes(activity.type)
+      )
+        await tx.query(
+          "UPDATE leads SET last_contacted_at = $2 WHERE id = $1 AND (last_contacted_at IS NULL OR last_contacted_at < $2)",
+          [activity.lead_id, now],
+        );
       await writeAudit(tx, ctx, {
         action: `activity.${status === "open" ? "reopened" : status}`,
         entityType: "activity",
@@ -263,7 +335,14 @@ export class ActivityService {
           type: "activity.completed",
           subjectType: "activity",
           subjectId: id,
-          data: { activity_id: id, type: activity.type, lead_id: activity.lead_id, contact_id: activity.contact_id, company_id: activity.company_id, deal_id: activity.deal_id },
+          data: {
+            activity_id: id,
+            type: activity.type,
+            lead_id: activity.lead_id,
+            contact_id: activity.contact_id,
+            company_id: activity.company_id,
+            deal_id: activity.deal_id,
+          },
         });
       return loadActivity(tx, id);
     });

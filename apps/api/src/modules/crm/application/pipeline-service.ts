@@ -85,7 +85,9 @@ export async function ensureDefaultPipeline(tx: Tx, orgId: string): Promise<stri
     "SELECT id FROM pipelines WHERE is_default AND archived_at IS NULL LIMIT 1",
   );
   if (rows[0]) return rows[0].id;
-  const any = await tx.query<{ id: string }>("SELECT id FROM pipelines WHERE archived_at IS NULL ORDER BY position LIMIT 1");
+  const any = await tx.query<{ id: string }>(
+    "SELECT id FROM pipelines WHERE archived_at IS NULL ORDER BY position LIMIT 1",
+  );
   if (any.rows[0]) {
     await tx.query("UPDATE pipelines SET is_default = true WHERE id = $1", [any.rows[0].id]);
     return any.rows[0].id;
@@ -152,7 +154,12 @@ export class PipelineService {
         if (isUniqueViolation(err)) throw conflict("A pipeline with this name already exists");
         throw err;
       }
-      await writeAudit(tx, ctx, { action: "pipeline.created", entityType: "pipeline", entityId: id, changes: input });
+      await writeAudit(tx, ctx, {
+        action: "pipeline.created",
+        entityType: "pipeline",
+        entityId: id,
+        changes: input,
+      });
       return (await listPipelines(tx, id))[0];
     });
   }
@@ -160,28 +167,42 @@ export class PipelineService {
   async update(ctx: RequestContext, id: string, patch: { name?: string; is_default?: boolean }) {
     return withTenant(this.db, ctx.orgId, async (tx) => {
       (await loadGrants(tx, ctx.memberId)).require("pipeline:manage");
-      const { rows } = await tx.query("SELECT id, name, is_default, archived_at FROM pipelines WHERE id = $1 FOR UPDATE", [id]);
+      const { rows } = await tx.query(
+        "SELECT id, name, is_default, archived_at FROM pipelines WHERE id = $1 FOR UPDATE",
+        [id],
+      );
       const before = rows[0];
       if (!before) throw notFound("Pipeline");
       if (patch.is_default === false && before.is_default)
         throw validation("Make another pipeline the default instead");
       try {
-        if (patch.name !== undefined) await tx.query("UPDATE pipelines SET name = $2 WHERE id = $1", [id, patch.name]);
+        if (patch.name !== undefined)
+          await tx.query("UPDATE pipelines SET name = $2 WHERE id = $1", [id, patch.name]);
       } catch (err) {
         if (isUniqueViolation(err)) throw conflict("A pipeline with this name already exists");
         throw err;
       }
       if (patch.is_default && !before.is_default) {
-        if (before.archived_at) throw new AppError("invalid_state_transition", "An archived pipeline cannot be the default");
+        if (before.archived_at)
+          throw new AppError("invalid_state_transition", "An archived pipeline cannot be the default");
         await tx.query("UPDATE pipelines SET is_default = false WHERE is_default");
         await tx.query("UPDATE pipelines SET is_default = true WHERE id = $1", [id]);
       }
-      await writeAudit(tx, ctx, { action: "pipeline.updated", entityType: "pipeline", entityId: id, changes: patch });
+      await writeAudit(tx, ctx, {
+        action: "pipeline.updated",
+        entityType: "pipeline",
+        entityId: id,
+        changes: patch,
+      });
       return (await listPipelines(tx, id))[0];
     });
   }
 
-  async addStage(ctx: RequestContext, pipelineId: string, input: { name: string; probability: number; position?: number }) {
+  async addStage(
+    ctx: RequestContext,
+    pipelineId: string,
+    input: { name: string; probability: number; position?: number },
+  ) {
     return withTenant(this.db, ctx.orgId, async (tx) => {
       (await loadGrants(tx, ctx.memberId)).require("pipeline:manage");
       const { rows } = await tx.query("SELECT id FROM pipelines WHERE id = $1 FOR UPDATE", [pipelineId]);
@@ -203,12 +224,21 @@ export class PipelineService {
          VALUES ($1, $2, $3, $4, $5, $6, 'open')`,
         [id, ctx.orgId, pipelineId, input.name, input.position ?? pos[0]!.p, input.probability],
       );
-      await writeAudit(tx, ctx, { action: "pipeline.stage_added", entityType: "pipeline", entityId: pipelineId, changes: { stage_id: id, ...input } });
+      await writeAudit(tx, ctx, {
+        action: "pipeline.stage_added",
+        entityType: "pipeline",
+        entityId: pipelineId,
+        changes: { stage_id: id, ...input },
+      });
       return (await listPipelines(tx, pipelineId))[0];
     });
   }
 
-  async updateStage(ctx: RequestContext, stageId: string, patch: { name?: string; probability?: number; position?: number }) {
+  async updateStage(
+    ctx: RequestContext,
+    stageId: string,
+    patch: { name?: string; probability?: number; position?: number },
+  ) {
     return withTenant(this.db, ctx.orgId, async (tx) => {
       (await loadGrants(tx, ctx.memberId)).require("pipeline:manage");
       const stage = await loadStage(tx, stageId);
@@ -221,7 +251,12 @@ export class PipelineService {
                 position = coalesce($4, position) WHERE id = $1`,
         [stageId, patch.name ?? null, patch.probability ?? null, patch.position ?? null],
       );
-      await writeAudit(tx, ctx, { action: "pipeline.stage_updated", entityType: "pipeline", entityId: stage.pipeline_id, changes: { stage_id: stageId, ...patch } });
+      await writeAudit(tx, ctx, {
+        action: "pipeline.stage_updated",
+        entityType: "pipeline",
+        entityId: stage.pipeline_id,
+        changes: { stage_id: stageId, ...patch },
+      });
       return (await listPipelines(tx, stage.pipeline_id))[0];
     });
   }
@@ -231,7 +266,8 @@ export class PipelineService {
     return withTenant(this.db, ctx.orgId, async (tx) => {
       (await loadGrants(tx, ctx.memberId)).require("pipeline:manage");
       const stage = await loadStage(tx, stageId);
-      if (stage.kind !== "open") throw new AppError("invalid_state_transition", "Won and lost stages cannot be removed");
+      if (stage.kind !== "open")
+        throw new AppError("invalid_state_transition", "Won and lost stages cannot be removed");
       const { rows } = await tx.query<{ n: number }>(
         "SELECT count(*)::int AS n FROM deals WHERE stage_id = $1 AND archived_at IS NULL",
         [stageId],
@@ -243,7 +279,12 @@ export class PipelineService {
       );
       if (open[0]!.n <= 1) throw validation("A pipeline needs at least one open stage");
       await tx.query("UPDATE pipeline_stages SET archived_at = now() WHERE id = $1", [stageId]);
-      await writeAudit(tx, ctx, { action: "pipeline.stage_archived", entityType: "pipeline", entityId: stage.pipeline_id, changes: { stage_id: stageId } });
+      await writeAudit(tx, ctx, {
+        action: "pipeline.stage_archived",
+        entityType: "pipeline",
+        entityId: stage.pipeline_id,
+        changes: { stage_id: stageId },
+      });
       return (await listPipelines(tx, stage.pipeline_id))[0];
     });
   }

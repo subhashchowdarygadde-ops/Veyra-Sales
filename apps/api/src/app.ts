@@ -136,44 +136,36 @@ export async function buildApp({
       });
     }
     if (err instanceof AppError) {
-      return reply
-        .code(err.status)
-        .send({
-          error: { code: err.code, message: err.message, details: err.details, request_id: requestId },
-        });
+      return reply.code(err.status).send({
+        error: { code: err.code, message: err.message, details: err.details, request_id: requestId },
+      });
     }
     const status = (err as { statusCode?: number }).statusCode;
     if (status === 429) {
-      return reply
-        .code(429)
-        .send({
-          error: { code: "rate_limited", message: "Too many requests", details: [], request_id: requestId },
-        });
+      return reply.code(429).send({
+        error: { code: "rate_limited", message: "Too many requests", details: [], request_id: requestId },
+      });
     }
     if (status && status >= 400 && status < 500) {
       const message = err instanceof Error ? err.message : "Bad request";
-      return reply
-        .code(status)
-        .send({
-          error: {
-            code: status === 404 ? "not_found" : "validation_failed",
-            message,
-            details: [],
-            request_id: requestId,
-          },
-        });
-    }
-    req.log.error({ err }, "unhandled error");
-    return reply
-      .code(500)
-      .send({
+      return reply.code(status).send({
         error: {
-          code: "internal_error",
-          message: "Something went wrong",
+          code: status === 404 ? "not_found" : "validation_failed",
+          message,
           details: [],
           request_id: requestId,
         },
       });
+    }
+    req.log.error({ err }, "unhandled error");
+    return reply.code(500).send({
+      error: {
+        code: "internal_error",
+        message: "Something went wrong",
+        details: [],
+        request_id: requestId,
+      },
+    });
   });
   app.setNotFoundHandler((req, reply) =>
     reply

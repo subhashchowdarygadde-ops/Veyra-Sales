@@ -10,7 +10,8 @@ const FORMULA_START = /^[=+\-@\t\r]/;
 
 export function csvCell(value: unknown): string {
   if (value === null || value === undefined) return "";
-  let text = value instanceof Date ? value.toISOString() : Array.isArray(value) ? value.join("; ") : String(value);
+  let text =
+    value instanceof Date ? value.toISOString() : Array.isArray(value) ? value.join("; ") : String(value);
   if (FORMULA_START.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) || text !== text.trim() ? `"${text.replace(/"/g, '""')}"` : text;
 }
@@ -52,7 +53,10 @@ export function parseCsv(text: string): string[][] {
       cell = "";
     } else cell += ch;
   }
-  if (quoted) throw validation("The CSV has an unclosed quote", [{ field: "csv", code: "invalid_csv", message: "Check the quotes in the file" }]);
+  if (quoted)
+    throw validation("The CSV has an unclosed quote", [
+      { field: "csv", code: "invalid_csv", message: "Check the quotes in the file" },
+    ]);
   if (cell !== "" || row.length) {
     row.push(cell);
     rows.push(row);
