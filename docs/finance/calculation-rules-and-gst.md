@@ -1,0 +1,134 @@
+# VEYRA Sales: Money, Calculation Rules and GST Design
+
+Status: Phase 0 draft, 14 Dec 2026. Items marked **[PO decision]** need product-owner confirmation before Phase 4. Items marked **[Verify]** must be re-checked against the official source before statutory features ship. VEYRA does not claim GST compliance until the checklist in §9 is signed off.
+
+## 1. Money representation
+
+| Concept | Storage | Notes |
+|---|---|---|
+| Monetary amounts (line totals, tax, document totals, payments) | `NUMERIC(18,2)` | INR has 2 minor units. Currency precision comes from a `currencies` table (`minor_units`), so the engine is not INR-only. |
+| Unit price | `NUMERIC(18,4)` | Allows per-unit prices like ₹0.3750. Line totals are rounded to currency precision. |
+| Quantity | `NUMERIC(18,4)` | Supports hours, kg, etc. |
+| Tax and discount rates | `NUMERIC(7,4)` (percent, e.g. `18.0000`) | |
+| API representation | Decimal **strings** (`"1180.00"`) plus `currency` (ISO 4217) | Never JSON floats. |
+| Application code | A decimal library (e.g. `decimal.js` in TypeScript) | Floating-point arithmetic on money is forbidden and lint-checked. |
+
+Rounding mode: **ROUND_HALF_UP** at currency precision, applied at the points listed in §3. **[PO decision]** Indian practice and the IRP schema work at line level; we default to line-level tax rounding.
+
+## 2. Line item inputs
+
+Each quotation, sales-order, invoice, credit-note and debit-note line carries:
+`quantity`, `unit_price`, `price_includes_tax` (bool, document-level), `line_discount` (`{type: percent|amount, value}`), `tax_category_id` → resolved to tax components, `hsn_sac`, `uqc` (unit), and snapshot fields (description, name) copied at issue.
+
+## 3. Calculation order (tax-exclusive pricing)
+
+For each line *i*:
+
+1. `gross_i = round(quantity_i × unit_price_i)`
+2. `line_discount_i = round(gross_i × pct/100)` or the fixed amount (capped at `gross_i`)
+3. `net_i = gross_i − line_discount_i`
+
+Document-level discount (optional, **before tax**):
+
+4. If percent: `doc_disc_i = round(net_i × pct/100)` per line.
+   If fixed amount *D*: allocate pro-rata to `net_i` with **largest-remainder** so Σ `doc_disc_i` = *D* exactly.
+5. `taxable_i = net_i − doc_disc_i`
+
+Tax per component *c* on line *i*:
+
+6. `tax_i,c = round(taxable_i × rate_c / 100)`
+
+Document totals:
+
+7. `subtotal = Σ gross_i`, `total_discount = Σ (line_discount_i + doc_disc_i)`, `taxable_total = Σ taxable_i`
+8. `tax_total_c = Σ_i tax_i,c` (per component: CGST, SGST/UTGST, IGST, cess)
+9. `pre_round_total = taxable_total + Σ_c tax_total_c`
+10. Optional **round-off** to the nearest rupee **[PO decision: on by default for INR?]**: `round_off = round_to_integer(pre_round_total) − pre_round_total`, stored as its own field; `grand_total = pre_round_total + round_off`.
+
+## 4. Tax-inclusive pricing
+
+When `price_includes_tax = true`, the entered line amount (after line and document discounts, steps 1–5 applied to the inclusive amount) is the inclusive value *V*:
+
+- `R = Σ rate_c` for the line
+- `taxable_i = round(V / (1 + R/100))`
+- Component taxes are computed as in step 6 from `taxable_i`; any 0.01 residual between `V` and `taxable_i + Σ tax` is absorbed into the **largest** component so the line total equals *V*. This residual rule is documented and unit-tested.
+
+## 5. GST component selection
+
+Inputs: supplier GSTIN state (from the issuing organization's registration), **place of supply** state, recipient type, supply type.
+
+| Situation | Components |
+|---|---|
+| Supplier state = place of supply, state | CGST (rate/2) + SGST (rate/2) |
+| Supplier state = place of supply, union territory without legislature | CGST (rate/2) + UTGST (rate/2) |
+| Supplier state ≠ place of supply | IGST (full rate) |
+| Supply to SEZ unit/developer | IGST, or zero-rated under LUT (no tax charged, LUT reference recorded) |
+| Export | IGST or zero-rated under LUT, place of supply = "Other territory (97)" |
+| Compensation cess applicable | Cess component added per tax category |
+| Reverse charge | Tax shown, `reverse_charge = true`, tax not added to amount payable |
+| Exempt / nil-rated / non-GST | Zero components, category recorded for reporting |
+
+Place-of-supply defaults **[Verify against IGST Act ss.10 and 12–13]**:
+- Goods: the delivery location (shipping address state).
+- Services, B2B to a registered recipient: the recipient's registered location (GSTIN state).
+- Services, B2C/unregistered: recipient address on record, else supplier location.
+- User can override place of supply on a draft with a reason; override is audited.
+
+Rates are **never hardcoded**: `tax_categories` → `tax_components (type, rate, effective_from, effective_to)`. The September 2025 GST rate rationalisation (moving most goods and services to 5% / 18% slabs, with a 40% slab for specific goods) is a good example of why rates are effective-dated data. **[Verify current slabs before seeding defaults.]**
+
+## 6. GST invoice content (CGST Rule 46)
+
+The invoice data model and PDF template carry every Rule 46 particular:
+supplier name/address/GSTIN; consecutive serial number unique per financial year (≤16 chars: letters, digits, `-`, `/`); date; recipient name/address/GSTIN or UIN; for unregistered recipients with value ≥ ₹50,000, name, address, delivery address and state name/code; HSN/SAC; description; quantity and UQC; total value; taxable value after discount; rate and amount per tax component; place of supply with state for inter-state supplies; delivery address if different; reverse-charge indicator; signature or digital signature (not required on IRN e-invoices); QR code with IRN for e-invoices.
+
+HSN digits **[Verify]**: 4 digits for AATO up to ₹5 crore, 6 digits above ₹5 crore (B2B). Enforced as a configurable validation rule per organization.
+
+## 7. Invoice numbering
+
+- `invoice_sequences(org_id, gstin_registration_id, document_type, financial_year, prefix, next_value, padding)`.
+- Number is allocated **only at issue**, never for drafts, inside the same transaction that changes status, using `SELECT … FOR UPDATE` on the sequence row. A unique index on `(org_id, registration_id, document_type, financial_year, number)` is the final guard.
+- Financial year: 1 April – 31 March. New series each FY by default. Credit notes and debit notes have their own series.
+- Rendered length validated ≤ 16 characters.
+- Concurrency test: N parallel issues must produce N distinct, gap-free numbers.
+
+## 8. Document lifecycles
+
+**Quotation:** Draft → Sent → (Viewed) → Accepted | Rejected | Expired | Cancelled. Revising a Sent quote creates a new `quotation_version`; prior versions are read-only.
+
+**Invoice (stored status):** Draft → Issued → Partially Paid → Paid; Issued/Partially Paid → Void (only if no payments allocated and, for e-invoices, within the IRN cancellation window **[Verify: 24 hours]**; otherwise a credit note is required).
+**Overdue** is *derived*, not stored: `status ∈ {Issued, Partially Paid} AND due_date < today(org timezone) AND balance_due > 0`. So a partially paid overdue invoice shows both "Partially paid" and "Overdue" with its balance.
+
+`balance_due = grand_total − Σ payment allocations − Σ credit-note applications` (computed from ledgers; a cached column is allowed only if updated in the same transaction and reconciled by a check job).
+
+Issued invoices are immutable for all financial fields and snapshots (customer name, GSTIN, addresses, place of supply, line descriptions, rates). Corrections go through credit notes (reduce), debit notes (increase), or void + replacement.
+
+**Credit note:** Draft → Issued → (Partially Applied) → Applied | Refunded. References original invoice(s). Its tax is computed with the same engine and the same place of supply as the original. Under CGST s.34 credit notes for a financial year must be issued by the earlier of 30 November of the following FY or the annual return date **[Verify]**; the UI warns and blocks after the configured cut-off.
+
+## 9. Payments and allocation
+
+- `payments` record money received (method, date, amount, reference, gateway refs, status).
+- `payment_allocations(payment_id, invoice_id, amount)`; Σ allocations ≤ payment amount; allocation to an invoice ≤ its balance.
+- Unallocated remainder = customer credit, visible on Customer 360 and statements.
+- Overpayment rule **[PO decision]**: default keeps excess as unallocated credit; refund recorded explicitly.
+- Reversal creates a reversing entry, never deletes; allocations are reversed with audit.
+- Online payments only become `succeeded` on a verified signed webhook or server-side status fetch; webhook events are deduplicated by provider event id.
+
+## 10. Statutory checklist before claiming compliance
+
+| Item | Status |
+|---|---|
+| Rule 46 fields on invoice and PDF | Planned |
+| FY-unique numbering ≤16 chars, separate CN/DN series | Planned |
+| Place-of-supply rules reviewed by a CA | Not started |
+| Current rate slabs seeded from CBIC notifications | Not started |
+| E-invoice (IRN) via a GSP/IRP API, 30-day reporting window for AATO ≥ ₹10 crore | P2, needs GSP selection and credentials |
+| E-way bill | P2 / out of v1 unless goods-heavy customers |
+| Credit-note time limit (s.34) | Planned |
+| Review by a practising Chartered Accountant | Not started |
+
+## Sources
+
+- [CGST Rules, Rule 46 (CBIC)](https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter6/rule46_v1.00.html)
+- [E-invoicing rules in 2026 (Tally)](https://tallysolutions.com/business-guides/e-invoicing-compliance-rules-in-2026/)
+- [HSN on invoices, CBIC press note (PIB)](https://pib.gov.in/PressReleasePage.aspx?PRID=1708713)
+- [GST 2.0 rate structure (Tally)](https://tallysolutions.com/gst/new-gst-rate-structure/)

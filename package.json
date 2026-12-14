@@ -1,0 +1,29 @@
+{
+  "name": "veyra-sales",
+  "private": true,
+  "description": "VEYRA Sales: CRM, Sales and Billing Platform",
+  "packageManager": "pnpm@10.28.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "pnpm -r run build",
+    "typecheck": "pnpm -r run typecheck",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "pnpm -r run test",
+    "db:migrate": "pnpm --filter @veyra-sales/database run migrate",
+    "db:reset": "pnpm --filter @veyra-sales/database run reset",
+    "dev:api": "pnpm --filter @veyra-sales/api run dev",
+    "dev:web": "pnpm --filter @veyra-sales/web run dev"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.0.0",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
+  }
+}
