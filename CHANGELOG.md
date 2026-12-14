@@ -12,3 +12,4 @@ All notable changes to VEYRA Sales. Format: [Keep a Changelog](https://keepachan
 - `apps/api`: Fastify API with sign-up/login/logout, server-side sessions, CSRF protection, rate limiting, organization onboarding with seeded system roles, invitations, member role/status management with owner protection, custom roles, teams, GST registrations, audit log API, OpenAPI document, health checks, standard error envelope.
 - `apps/web`: Next.js app with VEYRA design tokens and components, sign-in, sign-up, invitation acceptance, onboarding, permission-aware sidebar with organization switcher, dashboard setup checklist, settings for organization, GST registrations, users and invitations, teams, roles (read-only) and audit log.
 - Playwright end-to-end tests (system Chrome) and a CI job for them.
+- Project boundary document (VEYRA Sales independent of VEYRA Desk; Hub deferred) and a guard so database resets only touch `veyra_sales*` databases.

@@ -115,11 +115,18 @@ export async function migrateDown({ ownerUrl, log = console.log }: MigrateOption
   });
 }
 
-/** Drop and recreate the target database. Refuses to run when NODE_ENV=production. */
+/**
+ * Drop and recreate the target database. Refuses to run when NODE_ENV=production, and only
+ * touches databases whose name starts with "veyra_sales", so it can never drop another
+ * application's database (docs/architecture/PROJECT_BOUNDARY.md).
+ */
 export async function resetDatabase(ownerUrl: string): Promise<void> {
   if (process.env.NODE_ENV === "production") throw new Error("Refusing to reset a production database");
   const url = new URL(ownerUrl);
   const dbName = url.pathname.slice(1);
+  if (!dbName.startsWith("veyra_sales")) {
+    throw new Error(`Refusing to reset "${dbName}": only databases named veyra_sales* belong to VEYRA Sales`);
+  }
   url.pathname = "/postgres";
   await withClient(url.toString(), async (c) => {
     await c.query(`DROP DATABASE IF EXISTS ${c.escapeIdentifier(dbName)} WITH (FORCE)`);

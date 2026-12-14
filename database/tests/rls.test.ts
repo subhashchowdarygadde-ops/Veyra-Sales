@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { beforeAll, describe, expect, it } from "vitest";
-import { migrateDown, migrateUp } from "../scripts/migrator.js";
+import { migrateDown, migrateUp, resetDatabase } from "../scripts/migrator.js";
 import { asTenant, freshDatabase, seedOrg } from "./helpers.js";
 
 let urls: { owner: string; app: string };
@@ -124,5 +124,16 @@ describe("migrations (DB-MIG-001)", () => {
     const fresh = await freshDatabase("veyra_sales_migtest");
     expect(await migrateDown({ ownerUrl: fresh.owner, log: () => {} })).toBe("0001_platform");
     expect(await migrateUp({ ownerUrl: fresh.owner, log: () => {} })).toEqual(["0001_platform"]);
+  });
+});
+
+describe("project boundary (DB-BND-001)", () => {
+  it("refuses to reset a database that does not belong to VEYRA Sales", async () => {
+    await expect(resetDatabase("postgres://postgres@localhost:5432/tracker")).rejects.toThrow(
+      /only databases named veyra_sales/,
+    );
+    await expect(resetDatabase("postgres://postgres@localhost:5432/postgres")).rejects.toThrow(
+      /only databases named veyra_sales/,
+    );
   });
 });
