@@ -302,7 +302,8 @@ export function RecordPaymentDialog({
             <p style={{ fontSize: 13, marginTop: 8 }} data-testid="payment-remaining">
               {remaining < 0n ? (
                 <span style={{ color: "var(--danger, #b42318)" }}>
-                  Allocations are {formatMoney(fromMinor(-remaining, cur), cur)} more than the amount received.
+                  Allocations are {formatMoney(fromMinor(-remaining, cur), cur)} more than the amount
+                  received.
                 </span>
               ) : remaining > 0n ? (
                 <>{formatMoney(fromMinor(remaining, cur), cur)} will be kept as customer credit.</>
@@ -599,7 +600,9 @@ export function AllocateDialog({
           This customer has no open invoices.
         </p>
       )}
-      {left < 0n ? <Alert>That is {formatMoney(fromMinor(-left, cur), cur)} more than is available.</Alert> : null}
+      {left < 0n ? (
+        <Alert>That is {formatMoney(fromMinor(-left, cur), cur)} more than is available.</Alert>
+      ) : null}
       <Actions>
         <Button onClick={onClose}>Close</Button>
         <Button

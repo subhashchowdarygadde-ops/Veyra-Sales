@@ -127,8 +127,8 @@ export default function StatementPage() {
             </tr>
           </Table>
           <p className="muted" style={{ fontSize: 13 }}>
-            Closing balance = unpaid invoices ({formatMoney(d.outstanding_invoices, d.currency)}) less unused customer
-            credit ({formatMoney(d.unapplied_credits, d.currency)}).
+            Closing balance = unpaid invoices ({formatMoney(d.outstanding_invoices, d.currency)}) less unused
+            customer credit ({formatMoney(d.unapplied_credits, d.currency)}).
           </p>
         </>
       )}

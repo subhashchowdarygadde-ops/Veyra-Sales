@@ -38,10 +38,7 @@ export class DealItemService {
       const owners = await ownersFor(tx, grants, ctx.memberId, "deal:read");
       const deal = await loadDeal(tx, dealId);
       assertReadable(owners, deal.owner_member_id, "Deal");
-      const { rows } = await tx.query(
-        LIST,
-        [dealId],
-      );
+      const { rows } = await tx.query(LIST, [dealId]);
       return { items: rows, value: deal.value, currency: deal.currency };
     });
   }
@@ -143,10 +140,7 @@ export class DealItemService {
         entityId: dealId,
         changes: { items: resolved.length, value: { from: deal.value, to: value } },
       });
-      const { rows } = await tx.query(
-        LIST,
-        [dealId],
-      );
+      const { rows } = await tx.query(LIST, [dealId]);
       return { items: rows, value, currency: deal.currency };
     });
   }

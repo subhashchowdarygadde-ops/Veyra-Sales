@@ -130,10 +130,7 @@ export default function TaxesPage() {
               ) : null}
               <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                 {manage && ratesOnCategories && c.kind === "taxable" && !c.archived_at ? (
-                  <Button
-                    variant="ghost"
-                    onClick={() => (setF({ ...blank, name: c.name }), setRateFor(c))}
-                  >
+                  <Button variant="ghost" onClick={() => (setF({ ...blank, name: c.name }), setRateFor(c))}>
                     Change rate
                   </Button>
                 ) : null}
@@ -161,7 +158,13 @@ export default function TaxesPage() {
         onClose={() => setRateFor(null)}
       >
         {error ? <Alert>{error}</Alert> : null}
-        <RateFields regime={regime} f={f} onChange={(patch) => setF({ ...f, ...patch })} rateError={rateError} label={label} />
+        <RateFields
+          regime={regime}
+          f={f}
+          onChange={(patch) => setF({ ...f, ...patch })}
+          rateError={rateError}
+          label={label}
+        />
         <Field label="Effective from" htmlFor="r-from" error={fieldErrors.effective_from}>
           <Input
             id="r-from"
@@ -208,7 +211,13 @@ export default function TaxesPage() {
         </Field>
         {f.kind === "taxable" && ratesOnCategories ? (
           <>
-            <RateFields regime={regime} f={f} onChange={(patch) => setF({ ...f, ...patch })} rateError={rateError} label={label} />
+            <RateFields
+              regime={regime}
+              f={f}
+              onChange={(patch) => setF({ ...f, ...patch })}
+              rateError={rateError}
+              label={label}
+            />
             <Field label="Effective from" htmlFor="t-from" hint="Defaults to the date rates took effect">
               <Input
                 id="t-from"
@@ -300,7 +309,15 @@ function SalesTaxRates({ manage, country }: { manage: boolean; country: string }
   const rates = useResource<SalesTaxRate[]>("/sales-tax-rates");
   const { run, busy, error, fieldErrors } = useSubmit();
   const [open, setOpen] = useState(false);
-  const blank = { name: "", region_code: "", STATE: "", COUNTY: "", CITY: "", DISTRICT: "", is_default: false };
+  const blank = {
+    name: "",
+    region_code: "",
+    STATE: "",
+    COUNTY: "",
+    CITY: "",
+    DISTRICT: "",
+    is_default: false,
+  };
   const [f, setF] = useState(blank);
   async function act(fn: () => Promise<unknown>) {
     if ((await run(fn)) !== undefined) {
@@ -335,7 +352,8 @@ function SalesTaxRates({ manage, country }: { manage: boolean; country: string }
           {rates.data.map((r) => (
             <tr key={r.id}>
               <td>
-                <span className={s.cellMain}>{r.name}</span> {r.is_default ? <Badge tone="info">Default</Badge> : null}
+                <span className={s.cellMain}>{r.name}</span>{" "}
+                {r.is_default ? <Badge tone="info">Default</Badge> : null}
                 {r.region_code ? <span className={s.cellSub}>{r.region_code}</span> : null}
               </td>
               <td>{componentsLabel(r.components)}</td>

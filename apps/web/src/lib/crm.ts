@@ -205,7 +205,10 @@ export const ACTIVITY_TYPES: { value: Activity["type"]; label: string }[] = [
 ];
 
 /** Region name from the country pack (state, emirate, county); falls back to the code. */
-export function regionLabel(country: string | null | undefined, code: string | null | undefined): string | null {
+export function regionLabel(
+  country: string | null | undefined,
+  code: string | null | undefined,
+): string | null {
   if (!code) return null;
   return regionName(country ?? "IN", code) ?? code;
 }

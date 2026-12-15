@@ -506,7 +506,11 @@ function DocumentBuilder({
           <Field
             label="Currency"
             htmlFor="q-currency"
-            hint={preview && !form.currency ? `Using ${preview.currency}` : "Defaults to the customer's billing currency"}
+            hint={
+              preview && !form.currency
+                ? `Using ${preview.currency}`
+                : "Defaults to the customer's billing currency"
+            }
             error={fieldErrors.currency ?? previewError?.fieldErrors().currency}
           >
             <CurrencySelect
@@ -539,7 +543,9 @@ function DocumentBuilder({
             <Field
               label="Tax treatment"
               htmlFor="q-supply"
-              hint={preview && !form.tax_treatment ? `Using ${treatmentName(preview.tax_treatment)}` : undefined}
+              hint={
+                preview && !form.tax_treatment ? `Using ${treatmentName(preview.tax_treatment)}` : undefined
+              }
               error={fieldErrors.tax_treatment ?? previewError?.fieldErrors().tax_treatment}
             >
               <Select
@@ -560,11 +566,7 @@ function DocumentBuilder({
             <Field
               label="Place of supply"
               htmlFor="q-pos"
-              hint={
-                preview
-                  ? `Using ${placeOfSupplyLabel(preview)}`
-                  : "Worked out from the customer"
-              }
+              hint={preview ? `Using ${placeOfSupplyLabel(preview)}` : "Worked out from the customer"}
               error={fieldErrors.place_of_supply_region}
             >
               <RegionInput
@@ -855,7 +857,8 @@ function DocumentBuilder({
                 />
                 {!preview.supplier_registered && regime !== "none" ? (
                   <p className="muted" style={{ fontSize: 13 }}>
-                    No {pack.taxLabel} is charged: your organization has no active {pack.taxLabel} registration.
+                    No {pack.taxLabel} is charged: your organization has no active {pack.taxLabel}{" "}
+                    registration.
                   </p>
                 ) : null}
                 {preview.tax_notes.map((n) => (

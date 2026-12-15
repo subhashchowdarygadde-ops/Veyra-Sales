@@ -64,7 +64,12 @@ export const NAVIGATION: NavSection[] = [
     items: [
       { label: t("nav.deals"), href: "/deals", icon: KanbanSquare, permission: "deal:read" },
       { label: t("nav.quotations"), href: "/quotations", icon: FileText, permission: "quotation:read" },
-      { label: t("nav.salesOrders"), href: "/sales-orders", icon: ClipboardCheck, permission: "sales_order:read" },
+      {
+        label: t("nav.salesOrders"),
+        href: "/sales-orders",
+        icon: ClipboardCheck,
+        permission: "sales_order:read",
+      },
       { label: t("nav.products"), href: "/products", icon: Package, permission: "product:read" },
       { label: t("nav.salesReport"), href: "/reports/sales", icon: BarChart3, permission: "report:read" },
     ],
@@ -81,9 +86,24 @@ export const NAVIGATION: NavSection[] = [
   {
     title: t("nav.administration"),
     items: [
-      { label: t("nav.organization"), href: "/settings/organization", icon: Building2, permission: "org:read" },
-      { label: t("nav.pipelines"), href: "/settings/pipelines", icon: Workflow, permission: "pipeline:manage" },
-      { label: t("nav.taxRegistrations"), href: "/settings/tax-registrations", icon: Receipt, permission: "org:read" },
+      {
+        label: t("nav.organization"),
+        href: "/settings/organization",
+        icon: Building2,
+        permission: "org:read",
+      },
+      {
+        label: t("nav.pipelines"),
+        href: "/settings/pipelines",
+        icon: Workflow,
+        permission: "pipeline:manage",
+      },
+      {
+        label: t("nav.taxRegistrations"),
+        href: "/settings/tax-registrations",
+        icon: Receipt,
+        permission: "org:read",
+      },
       { label: t("nav.taxCategories"), href: "/settings/taxes", icon: Percent, permission: "product:read" },
       { label: t("nav.priceLists"), href: "/settings/price-lists", icon: Tags, permission: "product:read" },
       { label: t("nav.salesSettings"), href: "/settings/sales", icon: Settings2, permission: "org:read" },

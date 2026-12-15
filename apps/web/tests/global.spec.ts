@@ -108,7 +108,9 @@ test("E2E-GLB-001 UK seller: onboarding by country, VAT number, customer with a 
   const pay = page.getByRole("dialog", { name: "Record payment" });
   await expect(pay.getByLabel("Currency")).toHaveValue("GBP");
   await expect(pay.getByLabel("Amount received (GBP)")).toHaveValue("120.00");
-  await expect(pay.getByLabel("Method").getByRole("option", { name: "Bank transfer (Faster Payments / BACS)" })).toHaveCount(1);
+  await expect(
+    pay.getByLabel("Method").getByRole("option", { name: "Bank transfer (Faster Payments / BACS)" }),
+  ).toHaveCount(1);
   await expect(pay.getByLabel("Method").getByRole("option", { name: "UPI" })).toHaveCount(0);
   await pay.getByRole("button", { name: "Record payment" }).click();
   await expect(page.getByTestId("balance-due")).toHaveText("£0.00");
@@ -153,9 +155,7 @@ test("E2E-GLB-002 UAE seller: a US dollar invoice needs the AED rate; receivable
   const nav = page.getByRole("complementary", { name: "Main navigation" });
   await nav.getByRole("link", { name: "Receivables" }).click();
   await expect(page.getByTestId("total-outstanding")).toHaveText("$1,050.00");
-  await expect(
-    page.getByRole("table", { name: "Ageing by customer" }).getByText("Total USD"),
-  ).toBeVisible();
+  await expect(page.getByRole("table", { name: "Ageing by customer" }).getByText("Total USD")).toBeVisible();
 });
 
 test("E2E-GLB-003 US seller: jurisdiction sales tax rate set up in the UI and charged by component", async ({

@@ -33,7 +33,12 @@ interface Report {
     taxable_value: string;
     quotations: number;
   }[];
-  by_salesperson: { owner_member_id: string; name: string; accepted_count: number; accepted_values: Values }[];
+  by_salesperson: {
+    owner_member_id: string;
+    name: string;
+    accepted_count: number;
+    accepted_values: Values;
+  }[];
 }
 
 export default function SalesReportPage() {

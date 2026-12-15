@@ -52,23 +52,32 @@ export function formatMoneyShort(value: string, currency: string): string {
 /** Several per-currency amounts on one line: "₹1,000.00 · $20.00". Never summed. */
 export function formatMoneyList(values: { currency: string; value: string }[], short = false): string {
   if (values.length === 0) return "—";
-  return values.map((v) => (short ? formatMoneyShort(v.value, v.currency) : formatMoney(v.value, v.currency))).join(" · ");
+  return values
+    .map((v) => (short ? formatMoneyShort(v.value, v.currency) : formatMoney(v.value, v.currency)))
+    .join(" · ");
 }
 
 /** Decimal places of a currency (INR 2, JPY 0, KWD 3). */
-export const minorUnits = (currency: string) => (isSupportedCurrency(currency) ? getCurrency(currency).minorUnits : 2);
+export const minorUnits = (currency: string) =>
+  isSupportedCurrency(currency) ? getCurrency(currency).minorUnits : 2;
 
 /** Calendar dates (YYYY-MM-DD) are shown as they are, never shifted by the browser's timezone. */
 export const formatDate = (iso: string | null | undefined) => {
   if (!iso) return "—";
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   if (m)
-    return new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(
-      new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))),
-    );
-  return new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short", year: "numeric", timeZone: TIME_ZONE }).format(
-    new Date(iso),
-  );
+    return new Intl.DateTimeFormat(LOCALE, {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))));
+  return new Intl.DateTimeFormat(LOCALE, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: TIME_ZONE,
+  }).format(new Date(iso));
 };
 
 export const formatDateTime = (iso: string | null | undefined) =>
@@ -83,7 +92,13 @@ export const formatDateTime = (iso: string | null | undefined) =>
     : "—";
 
 export const formatTimestamp = (iso: string | null | undefined) =>
-  iso ? new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short", timeZone: TIME_ZONE }).format(new Date(iso)) : "—";
+  iso
+    ? new Intl.DateTimeFormat(LOCALE, {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: TIME_ZONE,
+      }).format(new Date(iso))
+    : "—";
 
 export const fullName = (p: { first_name: string; last_name?: string | null }) =>
   [p.first_name, p.last_name].filter(Boolean).join(" ");

@@ -134,7 +134,9 @@ export default function PriceListsPage() {
             variant="primary"
             loading={busy}
             onClick={() =>
-              void run(() => apiPost<{ id: string }>("/price-lists", { name, ...(currency ? { currency } : {}) })).then(async (r) => {
+              void run(() =>
+                apiPost<{ id: string }>("/price-lists", { name, ...(currency ? { currency } : {}) }),
+              ).then(async (r) => {
                 if (!r) return;
                 setCreating(false);
                 await lists.reload();

@@ -295,7 +295,11 @@ export function CompanyFields({
           />
         </Field>
         {hasRegionList(country) ? (
-          <Field label={regionFieldLabel(country)} htmlFor={`${prefix}_state`} error={fieldErrors.region_code}>
+          <Field
+            label={regionFieldLabel(country)}
+            htmlFor={`${prefix}_state`}
+            error={fieldErrors.region_code}
+          >
             <RegionInput
               id={`${prefix}_state`}
               country={country}
@@ -518,7 +522,9 @@ export function CompanyDialog({
           </Field>
           <Field
             label={`Credit limit (${form.default_currency || org?.default_currency || "INR"})`}
-            htmlFor="co_credit" error={fieldErrors.credit_limit}>
+            htmlFor="co_credit"
+            error={fieldErrors.credit_limit}
+          >
             <Input
               id="co_credit"
               inputMode="decimal"
@@ -1060,7 +1066,12 @@ export function ConvertDialog({
               />
             </Field>
             <Row>
-              <Field label="Value" hint="In the customer's billing currency" htmlFor="cv_deal_value" error={fieldErrors.value}>
+              <Field
+                label="Value"
+                hint="In the customer's billing currency"
+                htmlFor="cv_deal_value"
+                error={fieldErrors.value}
+              >
                 <Input
                   id="cv_deal_value"
                   inputMode="decimal"

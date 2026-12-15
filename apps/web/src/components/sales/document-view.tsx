@@ -36,7 +36,9 @@ function addressLines(a: SnapshotAddress | null | undefined, homeCountry?: strin
   return [
     a.line1,
     a.line2,
-    [a.city, a.region_name ?? regionLabel(a.country, a.region_code), a.postal_code].filter(Boolean).join(", "),
+    [a.city, a.region_name ?? regionLabel(a.country, a.region_code), a.postal_code]
+      .filter(Boolean)
+      .join(", "),
     a.country && a.country !== homeCountry ? countryName(a.country) : null,
   ].filter((l): l is string => Boolean(l));
 }
@@ -80,7 +82,9 @@ function PartyBlock({
 }
 
 /** "Karnataka (29)", "Outside India (96)", "United Kingdom". */
-export function placeOfSupplyLabel(doc: Pick<TaxHeader, "place_of_supply_region" | "place_of_supply_country">) {
+export function placeOfSupplyLabel(
+  doc: Pick<TaxHeader, "place_of_supply_region" | "place_of_supply_country">,
+) {
   const { place_of_supply_region: region, place_of_supply_country: country } = doc;
   if (region === "96") return "Outside India (96)";
   if (region && country === "IN") return `${regionLabel("IN", region)} (${region})`;

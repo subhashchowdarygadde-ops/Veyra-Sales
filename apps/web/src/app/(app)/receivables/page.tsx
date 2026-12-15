@@ -100,10 +100,16 @@ export default function ReceivablesPage() {
             </div>
             <div className={s.stat}>
               <dt>Overdue</dt>
-              <dd style={{ color: a.totals.some((t) => !isZero(t.overdue)) ? "var(--danger, #b42318)" : undefined }}>
+              <dd
+                style={{
+                  color: a.totals.some((t) => !isZero(t.overdue)) ? "var(--danger, #b42318)" : undefined,
+                }}
+              >
                 {a.totals.some((t) => !isZero(t.overdue))
                   ? formatMoneyList(
-                      a.totals.filter((t) => !isZero(t.overdue)).map((t) => ({ currency: t.currency, value: t.overdue })),
+                      a.totals
+                        .filter((t) => !isZero(t.overdue))
+                        .map((t) => ({ currency: t.currency, value: t.overdue })),
                     )
                   : formatMoney("0", a.base_currency)}
               </dd>

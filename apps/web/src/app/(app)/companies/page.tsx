@@ -100,7 +100,14 @@ export default function CompaniesPage() {
               <td style={{ fontFamily: "var(--font-mono)", fontSize: 12 }}>
                 {c.tax_id ?? <span className="muted">—</span>}
               </td>
-              <td>{[regionLabel(c.country, c.region_code), c.country !== org?.country ? countryName(c.country) : null].filter(Boolean).join(", ") || <span className="muted">—</span>}</td>
+              <td>
+                {[
+                  regionLabel(c.country, c.region_code),
+                  c.country !== org?.country ? countryName(c.country) : null,
+                ]
+                  .filter(Boolean)
+                  .join(", ") || <span className="muted">—</span>}
+              </td>
               <td>
                 <Badge
                   tone={

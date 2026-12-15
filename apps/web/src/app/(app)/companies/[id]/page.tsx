@@ -105,7 +105,9 @@ export default function CompanyPage() {
       <PageHeader
         title={c.name}
         description={
-          [c.legal_name && c.legal_name !== c.name ? c.legal_name : null, c.industry,
+          [
+            c.legal_name && c.legal_name !== c.name ? c.legal_name : null,
+            c.industry,
             regionLabel(c.country, c.region_code),
             c.country !== org?.country ? countryName(c.country) : null,
           ]
@@ -433,7 +435,11 @@ function AddressDialog({
             />
           </Field>
           {hasRegionList(form.country) ? (
-            <Field label={regionFieldLabel(form.country)} htmlFor="addr_state" error={fieldErrors.region_code}>
+            <Field
+              label={regionFieldLabel(form.country)}
+              htmlFor="addr_state"
+              error={fieldErrors.region_code}
+            >
               <RegionInput
                 id="addr_state"
                 country={form.country}

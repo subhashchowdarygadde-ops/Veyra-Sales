@@ -65,7 +65,9 @@ export default function BillingSettingsPage() {
     fyStartMonth,
     maxLength: f.number_max_length,
   });
-  const monthName = new Intl.DateTimeFormat("en", { month: "long" }).format(new Date(2026, fyStartMonth - 1, 1));
+  const monthName = new Intl.DateTimeFormat("en", { month: "long" }).format(
+    new Date(2026, fyStartMonth - 1, 1),
+  );
   const currency = org?.default_currency ?? "INR";
 
   async function save() {
@@ -110,11 +112,7 @@ export default function BillingSettingsPage() {
       {saved ? <Alert tone="success">Settings saved.</Alert> : null}
       <Panel title="Numbering">
         <div style={grid}>
-          <Field
-            label="Invoice prefix"
-            htmlFor="b-ip"
-            error={fieldErrors.invoice_prefix}
-          >
+          <Field label="Invoice prefix" htmlFor="b-ip" error={fieldErrors.invoice_prefix}>
             <Input
               id="b-ip"
               value={f.invoice_prefix}

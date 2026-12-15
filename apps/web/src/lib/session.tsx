@@ -56,7 +56,9 @@ export function SessionProvider({
   requireOrganization?: boolean;
 }) {
   const router = useRouter();
-  const [state, setState] = useState<{ me: Me; permissions: Permissions; org: Organization | null } | null>(null);
+  const [state, setState] = useState<{ me: Me; permissions: Permissions; org: Organization | null } | null>(
+    null,
+  );
   const [failure, setFailure] = useState<string | null>(null);
 
   const load = useCallback(async () => {

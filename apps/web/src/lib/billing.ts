@@ -91,14 +91,7 @@ export interface InvoiceDetail extends Invoice {
 }
 
 export type PaymentMethod =
-  | "bank_transfer"
-  | "upi"
-  | "cash"
-  | "cheque"
-  | "card"
-  | "direct_debit"
-  | "online"
-  | "other";
+  "bank_transfer" | "upi" | "cash" | "cheque" | "card" | "direct_debit" | "online" | "other";
 
 export interface Payment {
   id: string;
@@ -345,7 +338,8 @@ const METHOD_LABEL: Record<PaymentMethod, string> = en.paymentMethod;
 export function paymentMethodsFor(pack: Pick<CountryPack, "paymentMethods" | "bankTransferHint">) {
   return pack.paymentMethods.map((value) => ({
     value,
-    label: value === "bank_transfer" ? `${METHOD_LABEL[value]} (${pack.bankTransferHint})` : METHOD_LABEL[value],
+    label:
+      value === "bank_transfer" ? `${METHOD_LABEL[value]} (${pack.bankTransferHint})` : METHOD_LABEL[value],
   }));
 }
 export const methodLabel = (m: PaymentMethod) => METHOD_LABEL[m] ?? m;

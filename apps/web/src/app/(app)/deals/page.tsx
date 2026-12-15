@@ -194,9 +194,7 @@ function BoardView({ pipeline, owner }: { pipeline: Pipeline; owner: string }) {
                 <span>{st.name}</span>
                 <span className="muted">{st.deal_count}</span>
               </h3>
-              <p
-                title={`Total ${formatMoneyList(st.totals)}, weighted at ${st.probability}%`}
-              >
+              <p title={`Total ${formatMoneyList(st.totals)}, weighted at ${st.probability}%`}>
                 {st.totals.length ? formatMoneyList(st.totals, true) : "—"}
                 {st.kind === "open" && st.totals.length
                   ? ` · weighted ${formatMoneyList(

@@ -253,7 +253,11 @@ function ProductDialog({
             ))}
           </Select>
         </Field>
-        <Field label={`Selling price (${product?.currency ?? org?.default_currency ?? "INR"})`} htmlFor="p-price" error={fieldErrors.selling_price}>
+        <Field
+          label={`Selling price (${product?.currency ?? org?.default_currency ?? "INR"})`}
+          htmlFor="p-price"
+          error={fieldErrors.selling_price}
+        >
           <Input
             id="p-price"
             inputMode="decimal"

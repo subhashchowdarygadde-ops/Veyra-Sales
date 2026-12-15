@@ -152,7 +152,16 @@ export default function LeadPage() {
                 ["Company", l.company_name],
                 ["Website", l.website],
                 ["Source", l.source],
-                ["Location", [l.city, regionLabel(l.country, l.region_code), l.country !== org?.country ? countryName(l.country) : null].filter(Boolean).join(", ")],
+                [
+                  "Location",
+                  [
+                    l.city,
+                    regionLabel(l.country, l.region_code),
+                    l.country !== org?.country ? countryName(l.country) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(", "),
+                ],
                 ["Owner", nameOf(l.owner_member_id)],
                 ["Next follow-up", l.next_follow_up_at ? formatDateTime(l.next_follow_up_at) : null],
                 ["Last contacted", l.last_contacted_at ? formatDateTime(l.last_contacted_at) : null],

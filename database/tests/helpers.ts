@@ -65,11 +65,10 @@ export async function seedOrg(appUrl: string, slug: string) {
         [orgId, slug, slug],
       );
     else
-      await c.query("INSERT INTO organizations (id, slug, legal_name, display_name) VALUES ($1, $2, $3, $3)", [
-        orgId,
-        slug,
-        slug,
-      ]);
+      await c.query(
+        "INSERT INTO organizations (id, slug, legal_name, display_name) VALUES ($1, $2, $3, $3)",
+        [orgId, slug, slug],
+      );
     await c.query("INSERT INTO organization_members (id, organization_id, user_id) VALUES ($1, $2, $3)", [
       memberId,
       orgId,

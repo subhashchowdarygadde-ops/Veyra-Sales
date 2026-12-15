@@ -53,11 +53,7 @@ export default function SalesSettingsPage() {
             gap: "0 16px",
           }}
         >
-          <Field
-            label="Quotation prefix"
-            htmlFor="s-qp"
-            error={fieldErrors.quotation_prefix}
-          >
+          <Field label="Quotation prefix" htmlFor="s-qp" error={fieldErrors.quotation_prefix}>
             <Input
               id="s-qp"
               value={f.quotation_prefix}
