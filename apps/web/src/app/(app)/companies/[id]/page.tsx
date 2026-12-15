@@ -14,6 +14,7 @@ import {
   type Company,
   type Contact,
 } from "@/lib/crm";
+import type { BillingSummary, Invoice } from "@/lib/billing";
 import { formatDate, formatMoney, fullName } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
@@ -23,6 +24,7 @@ import {
   Alert,
   Badge,
   Button,
+  ButtonLink,
   Dialog,
   Field,
   Input,
@@ -36,6 +38,7 @@ import {
 import { ActivityPanel } from "@/components/crm/activity-panel";
 import { TagList, crmStyles as s, useMembers } from "@/components/crm/common";
 import { CompanyDialog, ContactDialog, DealDialog } from "@/components/crm/forms";
+import { InvoiceStatusBadge } from "@/components/billing/billing";
 
 interface Overview {
   company: Company;
@@ -58,7 +61,6 @@ interface Overview {
     won: { count: number; value: string };
   } | null;
   activities: Activity[] | null;
-  billing: { available: boolean; message: string };
 }
 
 /** Customer 360: one page with everything the CRM knows about an account. */
@@ -75,7 +77,7 @@ export default function CompanyPage() {
 
   if (view.loading && !view.data) return <Loading />;
   if (view.error || !view.data) return <Alert>{view.error?.message ?? "Company not found"}</Alert>;
-  const { company: c, addresses, contacts, deals, billing } = view.data;
+  const { company: c, addresses, contacts, deals } = view.data;
   const canWrite = can("company:write") && !c.archived_at;
 
   async function archive() {
@@ -139,12 +141,7 @@ export default function CompanyPage() {
             </div>
           </>
         ) : null}
-        <div className={s.stat}>
-          <dt>Outstanding</dt>
-          <dd className="muted" style={{ fontSize: 13, fontWeight: 400 }}>
-            Available with billing
-          </dd>
-        </div>
+        <BillingStats companyId={c.id} />
       </dl>
 
       <div className={s.detail}>
@@ -179,11 +176,7 @@ export default function CompanyPage() {
             </Panel>
           ) : null}
           <ActivityPanel context={{ company_id: c.id }} title="Timeline" />
-          <Panel title="Quotations, invoices and payments">
-            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-              {billing.message}
-            </p>
-          </Panel>
+          <CompanyInvoices companyId={c.id} canCreate={can("invoice:write") && !c.archived_at} />
         </div>
         <div>
           <Panel title="Details">
@@ -410,5 +403,91 @@ function AddressDialog({
         </Actions>
       </form>
     </Dialog>
+  );
+}
+
+/** Billing figures from the billing module (shown only with permission to see invoices). */
+function BillingStats({ companyId }: { companyId: string }) {
+  const { can } = useSession();
+  const sum = useResource<BillingSummary>(
+    can("invoice:read") || can("receivable:read") ? `/companies/${companyId}/billing-summary` : null,
+  );
+  if (!sum.data) return null;
+  const b = sum.data;
+  return (
+    <>
+      <div className={s.stat}>
+        <dt>Outstanding</dt>
+        <dd data-testid="customer-outstanding">{formatMoney(b.outstanding)}</dd>
+      </div>
+      <div className={s.stat}>
+        <dt>Overdue ({b.overdue_invoices})</dt>
+        <dd style={{ color: b.overdue_invoices ? "var(--danger, #b42318)" : undefined }}>
+          {formatMoney(b.overdue)}
+        </dd>
+      </div>
+      {b.unapplied_credits !== "0.00" ? (
+        <div className={s.stat}>
+          <dt>Unused credit</dt>
+          <dd>{formatMoney(b.unapplied_credits)}</dd>
+        </div>
+      ) : null}
+      <div className={s.stat}>
+        <dt>Last payment</dt>
+        <dd style={b.last_payment ? undefined : { fontSize: 13, fontWeight: 400 }}>
+          {b.last_payment ? formatMoney(b.last_payment.amount) : "None yet"}
+        </dd>
+      </div>
+    </>
+  );
+}
+
+function CompanyInvoices({ companyId, canCreate }: { companyId: string; canCreate: boolean }) {
+  const { can } = useSession();
+  const list = useResource<Invoice[]>(
+    can("invoice:read") ? `/invoices?company_id=${companyId}&limit=8` : null,
+  );
+  if (!can("invoice:read")) return null;
+  return (
+    <Panel
+      title="Invoices"
+      actions={
+        <>
+          {can("receivable:read") ? (
+            <ButtonLink variant="ghost" href={`/companies/${companyId}/statement`}>
+              Statement
+            </ButtonLink>
+          ) : null}
+          {canCreate ? (
+            <ButtonLink href={`/invoices/new?company_id=${companyId}`}>New invoice</ButtonLink>
+          ) : null}
+        </>
+      }
+    >
+      {list.data?.length ? (
+        <ul className={s.list}>
+          {list.data.map((i) => (
+            <li key={i.id}>
+              <span>
+                <Link href={`/invoices/${i.id}`} className={s.cellMain}>
+                  {i.number ?? "Draft"}
+                </Link>
+                <span className={s.cellSub}>
+                  {formatDate(i.issue_date)} · due {formatDate(i.due_date)}
+                </span>
+              </span>
+              <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <span className="num">{formatMoney(i.grand_total, i.currency)}</span>
+                <InvoiceStatusBadge status={i.effective_status} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+          No invoices yet.
+        </p>
+      )}
+    </Panel>
   );
 }

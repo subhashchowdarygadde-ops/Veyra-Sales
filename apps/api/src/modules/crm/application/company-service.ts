@@ -493,8 +493,8 @@ export class CompanyService {
   }
 
   /**
-   * Customer 360: everything the CRM knows about an account. Billing figures are not included
-   * until the billing modules exist (Phase 4); the response says so instead of showing zeros.
+   * Customer 360: everything the CRM knows about an account. Billing figures come from the billing
+   * module's own endpoint (GET /companies/:id/billing-summary), so CRM does not depend on billing.
    */
   async overview(ctx: RequestContext, id: string) {
     return withTenant(this.db, ctx.orgId, async (tx) => {
@@ -571,11 +571,6 @@ export class CompanyService {
         contacts,
         deals,
         activities,
-        billing: {
-          available: false,
-          message:
-            "Quotations, invoices, payments and outstanding balance appear here once billing is enabled.",
-        },
       };
     });
   }

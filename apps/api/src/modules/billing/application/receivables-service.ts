@@ -284,11 +284,11 @@ export class ReceivablesService {
       const today = await orgToday(tx, this.clock.now());
       const { rows } = await tx.query(
         `SELECT count(*) FILTER (WHERE status <> 'draft' AND status <> 'void')::int AS invoices_issued,
-                coalesce(sum(grand_total) FILTER (WHERE status <> 'draft' AND status <> 'void'), 0)::text AS invoiced,
-                coalesce(sum(amount_paid) FILTER (WHERE status <> 'void'), 0)::text AS paid,
-                coalesce(sum(credits_applied) FILTER (WHERE status <> 'void'), 0)::text AS credited,
-                coalesce(sum(balance_due) FILTER (WHERE status IN ('issued','partially_paid')), 0)::text AS outstanding,
-                coalesce(sum(balance_due) FILTER (WHERE status IN ('issued','partially_paid') AND due_date < $2::date), 0)::text AS overdue,
+                coalesce(sum(grand_total) FILTER (WHERE status <> 'draft' AND status <> 'void'), 0)::numeric(18,2)::text AS invoiced,
+                coalesce(sum(amount_paid) FILTER (WHERE status <> 'void'), 0)::numeric(18,2)::text AS paid,
+                coalesce(sum(credits_applied) FILTER (WHERE status <> 'void'), 0)::numeric(18,2)::text AS credited,
+                coalesce(sum(balance_due) FILTER (WHERE status IN ('issued','partially_paid')), 0)::numeric(18,2)::text AS outstanding,
+                coalesce(sum(balance_due) FILTER (WHERE status IN ('issued','partially_paid') AND due_date < $2::date), 0)::numeric(18,2)::text AS overdue,
                 count(*) FILTER (WHERE status IN ('issued','partially_paid') AND due_date < $2::date AND balance_due > 0)::int AS overdue_invoices,
                 count(*) FILTER (WHERE status = 'draft')::int AS drafts
            FROM invoices WHERE company_id = $1`,

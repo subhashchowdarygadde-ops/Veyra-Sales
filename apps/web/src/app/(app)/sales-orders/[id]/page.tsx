@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiPatch, apiPost } from "@/lib/api";
 import { formatDate, formatDateTime, formatMoney, humanize } from "@/lib/format";
+import type { Invoice } from "@/lib/billing";
 import { ORDER_STATUS, type OrderStatus, type SalesOrder } from "@/lib/sales";
 import { useSession } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
@@ -39,7 +40,9 @@ const NEXT: Record<OrderStatus, { status: OrderStatus; label: string }[]> = {
 export default function SalesOrderPage() {
   const { id } = useParams<{ id: string }>();
   const { can } = useSession();
+  const router = useRouter();
   const order = useResource<SalesOrder>(`/sales-orders/${id}`);
+  const invoices = useResource<Invoice[]>(can("invoice:read") ? `/invoices?sales_order_id=${id}` : null);
   const { run, busy, error, fieldErrors } = useSubmit();
   const [modal, setModal] = useState<null | "edit" | "cancel">(null);
   const [f, setF] = useState({ delivery: "", po: "", notes: "", reason: "" });
@@ -68,6 +71,22 @@ export default function SalesOrderPage() {
         actions={
           <>
             <Badge tone={ORDER_STATUS[o.status].tone}>{ORDER_STATUS[o.status].label}</Badge>
+            {o.status !== "cancelled" &&
+            can("invoice:write") &&
+            invoices.data &&
+            !invoices.data.some((i) => i.status !== "void") ? (
+              <Button
+                variant="primary"
+                loading={busy}
+                onClick={() =>
+                  void run(() => apiPost<{ id: string }>(`/sales-orders/${o.id}/invoice`, {})).then(
+                    (inv) => inv && router.push(`/invoices/${inv.id}`),
+                  )
+                }
+              >
+                Create invoice
+              </Button>
+            ) : null}
             {canWrite && open ? (
               <>
                 <Button
@@ -129,7 +148,17 @@ export default function SalesOrderPage() {
                 ["Expected delivery", formatDate(o.expected_delivery_date)],
                 ["Customer PO", o.customer_po_number],
                 ["Owner", o.owner_name],
-                ["Invoice", "Available with the billing module"],
+                [
+                  "Invoice",
+                  invoices.data?.length
+                    ? invoices.data.map((i) => (
+                        <Link key={i.id} href={`/invoices/${i.id}`} style={{ marginRight: 8 }}>
+                          {i.number ?? "Draft invoice"}
+                          {i.status === "void" ? " (void)" : ""}
+                        </Link>
+                      ))
+                    : "Not invoiced yet",
+                ],
               ]}
             />
           </Panel>

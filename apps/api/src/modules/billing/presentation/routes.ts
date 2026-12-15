@@ -165,6 +165,8 @@ export const billingRoutes: FastifyPluginAsync<BillingRouteDeps> = async (app, d
           status: z.enum(["draft", "issued", "partially_paid", "paid", "void", "overdue", "open"]).optional(),
           company_id: Id.optional(),
           owner_member_id: Id.optional(),
+          sales_order_id: Id.optional(),
+          quotation_id: Id.optional(),
           issued_from: DateOnly.optional(),
           issued_to: DateOnly.optional(),
           limit: Limit,

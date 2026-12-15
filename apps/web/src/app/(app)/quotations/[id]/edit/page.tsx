@@ -6,7 +6,7 @@ import type { Quotation } from "@/lib/sales";
 import { useResource } from "@/lib/use-resource";
 import { Alert, Loading, PageHeader } from "@/components/ui";
 import { crmStyles as s } from "@/components/crm/common";
-import { QuotationBuilder } from "@/components/sales/quotation-builder";
+import { QuotationBuilder } from "@/components/sales/document-builder";
 
 export default function EditQuotationPage() {
   const { id } = useParams<{ id: string }>();

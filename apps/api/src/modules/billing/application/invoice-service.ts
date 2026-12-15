@@ -91,6 +91,8 @@ export interface InvoiceListQuery {
   status?: "draft" | "issued" | "partially_paid" | "paid" | "void" | "overdue" | "open";
   company_id?: string;
   owner_member_id?: string;
+  sales_order_id?: string;
+  quotation_id?: string;
   issued_from?: string;
   issued_to?: string;
   limit: number;
@@ -137,7 +139,7 @@ export class InvoiceService {
         params.push(query.status);
         where.push(`i.status = $${params.length}`);
       }
-      for (const col of ["company_id", "owner_member_id"] as const) {
+      for (const col of ["company_id", "owner_member_id", "sales_order_id", "quotation_id"] as const) {
         if (query[col]) {
           params.push(query[col]);
           where.push(`i.${col} = $${params.length}`);

@@ -221,6 +221,13 @@ describe("invoices (BIL-INV)", () => {
     expect(draft.supplier).toMatchObject({ gstin: expect.stringMatching(/^29/), registered: true });
     // A second invoice for the same order is refused.
     expect((await o.client.post(`/sales-orders/${so.id}/invoice`, {})).statusCode).toBe(409);
+    // The order and quotation screens find their invoice through these filters.
+    expect(body(await o.client.get(`/invoices?sales_order_id=${so.id}`)).data.map((i: any) => i.id)).toEqual([
+      draft.id,
+    ]);
+    expect(body(await o.client.get(`/invoices?quotation_id=${q.id}`)).data.map((i: any) => i.id)).toEqual([
+      draft.id,
+    ]);
 
     const issued = body(await o.client.post(`/invoices/${draft.id}/issue`, {})).data.invoice;
     expect(issued).toMatchObject({

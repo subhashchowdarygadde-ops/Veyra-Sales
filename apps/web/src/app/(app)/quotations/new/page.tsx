@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { Loading, PageHeader } from "@/components/ui";
 import { crmStyles as s } from "@/components/crm/common";
-import { QuotationBuilder } from "@/components/sales/quotation-builder";
+import { QuotationBuilder } from "@/components/sales/document-builder";
 
 export default function NewQuotationPage() {
   return (

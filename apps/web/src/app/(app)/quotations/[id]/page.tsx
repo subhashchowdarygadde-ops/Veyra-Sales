@@ -13,6 +13,7 @@ import {
   type QuotationVersion,
   type SalesOrder,
 } from "@/lib/sales";
+import type { Invoice } from "@/lib/billing";
 import { useSession } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
 import { useSubmit } from "@/lib/use-submit";
@@ -62,6 +63,8 @@ function QuotationDetail() {
   const { can } = useSession();
   const shownVersion = params.get("version");
   const q = useResource<Quotation>(`/quotations/${id}`);
+  const invoices = useResource<Invoice[]>(can("invoice:read") ? `/invoices?quotation_id=${id}` : null);
+  const activeInvoice = invoices.data?.find((i) => i.status !== "void");
   const history = useResource<DocEvent[]>(`/quotations/${id}/history`);
   const old = useResource<QuotationVersion>(
     shownVersion ? `/quotations/${id}/versions/${shownVersion}` : null,
@@ -166,7 +169,23 @@ function QuotationDetail() {
                 Revise
               </Button>
             ) : null}
-            {d.status === "accepted" && !d.sales_order_id && can("sales_order:write") ? (
+            {d.status === "accepted" &&
+            !d.sales_order_id &&
+            invoices.data &&
+            !activeInvoice &&
+            can("invoice:write") ? (
+              <Button
+                onClick={() =>
+                  void act(
+                    () => apiPost<{ id: string }>(`/quotations/${d.id}/invoice`, {}),
+                    (inv) => router.push(`/invoices/${inv.id}`),
+                  )
+                }
+              >
+                Create invoice
+              </Button>
+            ) : null}
+            {d.status === "accepted" && !d.sales_order_id && !activeInvoice && can("sales_order:write") ? (
               <Button
                 variant="primary"
                 onClick={() => (setF((x) => ({ ...x, delivery: "", po: "" })), setModal("order"))}
@@ -194,8 +213,14 @@ function QuotationDetail() {
               {" "}
               <Link href={`/sales-orders/${d.sales_order_id}`}>View the sales order</Link>.
             </>
-          ) : null}{" "}
-          Invoicing arrives with the billing module.
+          ) : null}
+          {activeInvoice ? (
+            <>
+              {" "}
+              Invoiced as{" "}
+              <Link href={`/invoices/${activeInvoice.id}`}>{activeInvoice.number ?? "a draft"}</Link>.
+            </>
+          ) : null}
         </Alert>
       ) : null}
       {d.status === "rejected" ? (
