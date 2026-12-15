@@ -44,6 +44,8 @@ export interface CompanyInput {
   payment_terms_days?: number | null;
   credit_limit?: string | null;
   description?: string | null;
+  /** Customer-specific pricing (catalogue module). */
+  price_list_id?: string | null;
   owner_member_id?: string;
   tags?: string[];
   confirm_duplicate?: boolean;
@@ -62,7 +64,17 @@ export interface AddressInput {
 
 export const COMPANY_COLUMNS = `c.id, c.name, c.legal_name, c.website, c.domain, c.industry, c.company_size, c.gst_treatment,
   c.gstin, c.pan, c.country, c.state_code, c.account_type, c.status, c.payment_terms_days, c.credit_limit,
-  c.description, c.owner_member_id, c.archived_at, c.created_at, c.updated_at`;
+  c.description, c.price_list_id, c.owner_member_id, c.archived_at, c.created_at, c.updated_at`;
+
+/** A price list must exist (same tenant, enforced by the composite FK) and not be archived. */
+async function assertPriceList(tx: Tx, priceListId: string | null | undefined) {
+  if (!priceListId) return;
+  const { rows } = await tx.query("SELECT archived_at FROM price_lists WHERE id = $1", [priceListId]);
+  if (!rows[0] || rows[0].archived_at)
+    throw validation("Price list not found", [
+      { field: "price_list_id", code: "not_found", message: "Choose an active price list" },
+    ]);
+}
 
 const GSTIN_REQUIRED: GstTreatment[] = ["registered", "composition", "sez"];
 
@@ -155,13 +167,14 @@ export async function insertCompany(
     if (similar.length) throw possibleDuplicate(similar);
   }
 
+  await assertPriceList(tx, input.price_list_id);
   const id = newId();
   try {
     await tx.query(
       `INSERT INTO companies (id, organization_id, name, legal_name, website, domain, industry, company_size, gst_treatment,
          gstin, pan, country, state_code, account_type, status, payment_terms_days, credit_limit, description,
-         owner_member_id, created_by, updated_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$20)`,
+         owner_member_id, created_by, updated_by, price_list_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$20,$21)`,
       [
         id,
         ctx.orgId,
@@ -183,6 +196,7 @@ export async function insertCompany(
         input.description ?? null,
         ownerId,
         ctx.userId,
+        input.price_list_id ?? null,
       ],
     );
   } catch (err) {
@@ -313,6 +327,7 @@ export class CompanyService {
         next.country = merged.country;
       }
       if ("website" in fields) next.domain = domainFromWebsite(fields.website);
+      if (fields.price_list_id) await assertPriceList(tx, fields.price_list_id);
       if (fields.owner_member_id && fields.owner_member_id !== before.owner_member_id)
         await assertAssignableOwner(tx, grants, ctx.memberId, "company:write", fields.owner_member_id);
 

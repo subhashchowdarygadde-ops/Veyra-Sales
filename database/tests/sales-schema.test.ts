@@ -60,13 +60,19 @@ describe("sales schema (0003)", () => {
       [SALES_TABLES],
     );
     expect(rows).toHaveLength(SALES_TABLES.length);
-    for (const r of rows) expect([r.relname, r.relrowsecurity, r.relforcerowsecurity]).toEqual([r.relname, true, true]);
+    for (const r of rows)
+      expect([r.relname, r.relrowsecurity, r.relforcerowsecurity]).toEqual([r.relname, true, true]);
   });
 
   it("DB-SAL-002 seeds sales settings and the GST categories for organizations that existed before 0003", async () => {
     const rows = await asTenant(urls.app, a.orgId, async (c) => {
       const s = await c.query("SELECT quotation_prefix, quotation_validity_days FROM sales_settings");
-      const r = await c.query<{ name: string; kind: string; gst_rate: string | null; effective_from: string | null }>(
+      const r = await c.query<{
+        name: string;
+        kind: string;
+        gst_rate: string | null;
+        effective_from: string | null;
+      }>(
         `SELECT tc.name, tc.kind, tr.gst_rate::text, tr.effective_from::text
            FROM tax_categories tc LEFT JOIN tax_rates tr ON tr.tax_category_id = tc.id ORDER BY tc.name`,
       );
@@ -113,8 +119,10 @@ describe("sales schema (0003)", () => {
         [productId, a.orgId, cat],
       );
     });
-    const seenByB = await asTenant(urls.app, b.orgId, async (c) =>
-      (await c.query("SELECT id FROM products WHERE id = $1", [productId])).rowCount,
+    const seenByB = await asTenant(
+      urls.app,
+      b.orgId,
+      async (c) => (await c.query("SELECT id FROM products WHERE id = $1", [productId])).rowCount,
     );
     expect(seenByB).toBe(0);
     const aCat = await asTenant(urls.app, a.orgId, (c) => taxCategory(c, a.orgId, "GST 5%"));

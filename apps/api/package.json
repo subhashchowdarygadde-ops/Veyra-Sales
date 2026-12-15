@@ -17,15 +17,18 @@
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/swagger": "^9.10.0",
     "@fastify/swagger-ui": "^6.1.5",
+    "@fontsource/noto-sans": "^5.3.1",
     "@node-rs/argon2": "^2.2.2",
     "@veyra-sales/money": "workspace:*",
     "fastify": "^5.12.9",
     "fastify-type-provider-zod": "^7.0.0",
+    "pdfkit": "^0.21.0",
     "pg": "^8.23.1",
     "uuid": "^14.0.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/pdfkit": "^0.17.7",
     "@types/pg": "^8.23.1",
     "@veyra-sales/database": "workspace:*"
   }
