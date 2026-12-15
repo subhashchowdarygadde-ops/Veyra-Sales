@@ -53,7 +53,7 @@ test("E2E-PAY-001 seller connects Stripe; customer pays an invoice online; a dec
   const secretKey = `sk_test_e2e${stamp}`;
   const webhookSecret = `whsec_e2e${stamp}`;
   await page.getByLabel("Secret or restricted key").fill(secretKey);
-  await page.getByLabel("Webhook signing secret", { exact: true }).fill(webhookSecret);
+  await page.getByRole("region", { name: "Connect Stripe" }).getByLabel("Webhook secret").fill(webhookSecret);
   await page.getByRole("button", { name: "Connect Stripe" }).click();
   await expect(page.getByText("Stripe connected (test mode).")).toBeVisible();
   const account = page.getByRole("region", { name: "Stripe account" });

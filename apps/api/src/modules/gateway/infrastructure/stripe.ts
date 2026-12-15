@@ -89,8 +89,8 @@ export class StripeAdapter implements PaymentGatewayAdapter {
     );
   }
 
-  isLiveKey(secretKey: string) {
-    return /^(sk|rk)_live_/.test(secretKey);
+  isLive(creds: GatewayCredentials) {
+    return /^(sk|rk)_live_/.test(creds.secretKey);
   }
 
   supportsCurrency() {
@@ -115,7 +115,7 @@ export class StripeAdapter implements PaymentGatewayAdapter {
       // Restricted keys may not read the account; the key still works for payments.
       if (!(err instanceof GatewayError) || err.status !== 403) throw err;
     }
-    return { accountId, livemode: this.isLiveKey(creds.secretKey) };
+    return { accountId, livemode: this.isLive(creds) };
   }
 
   async createCheckout(creds: GatewayCredentials, req: CheckoutRequest): Promise<CheckoutCreated> {

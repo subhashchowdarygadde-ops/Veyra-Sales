@@ -33,3 +33,13 @@ API and browser tests run against a local stand-in for the Stripe API (`apps/api
 4. `stripe events resend <event>`: acknowledged as duplicate, no second payment.
 5. A delayed method (for example SEPA or ACH test account): "Being confirmed", then paid or failed.
 6. Refund part of an overpayment: refund appears in Stripe and on the payment.
+
+Razorpay runs against `apps/api/test/support/razorpay-standin.ts` (Payment Links, refunds, a hosted payment page and signed webhooks), started by Playwright on port 4201 (`RAZORPAY_API_BASE`). Before go-live, with Razorpay test-mode keys (`rzp_test_…`) and a webhook added in the Razorpay dashboard (Test mode) pointing at a public HTTPS URL for `/api/v1/webhooks/razorpay/<token>`, with the secret entered in VEYRA Sales and the events `payment_link.paid`, `payment_link.expired`, `payment_link.cancelled`:
+
+1. Connect with the key id and key secret: shows test mode; a wrong secret is refused.
+2. Pay an INR invoice through the link with Razorpay's test card or test UPI id (`success@razorpay`): invoice paid, receipt reference `pay_…`.
+3. A failing test payment (`failure@razorpay`): invoice stays open, link still payable.
+4. Resend the webhook from the dashboard: acknowledged as duplicate, no second payment.
+5. Let a link expire (or cancel it in the dashboard): the attempt shows Expired; paying again creates a new link.
+6. Refund part of an overpayment: refund appears in Razorpay (`rfnd_…`) and on the payment.
+7. With Stripe also connected: an INR invoice offers Razorpay, a USD invoice offers Stripe.

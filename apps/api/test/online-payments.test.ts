@@ -703,8 +703,8 @@ describe("adapter units (ONL-UNIT)", () => {
       "a%5Bb%5D%5B0%5D%5Bc%5D=1",
       "d=x%20y",
     ]);
-    expect(adapter.isLiveKey("rk_live_abc")).toBe(true);
-    expect(adapter.isLiveKey("sk_test_abc")).toBe(false);
+    expect(adapter.isLive({ secretKey: "rk_live_abc" })).toBe(true);
+    expect(adapter.isLive({ secretKey: "sk_test_abc" })).toBe(false);
     void DAY;
   });
 });

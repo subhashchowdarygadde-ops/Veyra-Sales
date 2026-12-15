@@ -553,7 +553,8 @@ export class OnlinePaymentService {
         if (err instanceof WebhookSignatureError) throw new AppError("invalid_signature", err.message);
         throw err;
       }
-      const ignored = event.livemode !== (gateway.mode === "live") || !event.sessionId;
+      const ignored =
+        (event.livemode !== null && event.livemode !== (gateway.mode === "live")) || !event.sessionId;
       const { rows } = await tx.query<{ id: string }>(
         `INSERT INTO gateway_events (id, organization_id, gateway_id, provider, provider_event_id, event_type, object_id,
            livemode, payload, status, processed_at, received_at)
@@ -567,7 +568,7 @@ export class OnlinePaymentService {
           event.id,
           event.type,
           event.sessionId ?? event.objectId,
-          event.livemode,
+          event.livemode ?? gateway.mode === "live",
           JSON.stringify(event.payload),
           ignored ? "ignored" : "received",
           ignored ? this.clock.now() : null,
