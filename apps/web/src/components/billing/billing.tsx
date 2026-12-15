@@ -90,10 +90,15 @@ export function RecordPaymentDialog({
     setCurrency("");
   }, [open]);
 
+  const companyId = company?.id ?? null;
   useEffect(() => {
-    if (!open || !company) return setOpenInvoices([]);
-    void apiGet<Invoice[]>(`/invoices?company_id=${company.id}&status=open&limit=100`)
+    if (!open || !companyId) return setOpenInvoices([]);
+    // Keyed on the company id, not the object, and stale answers dropped: a second load landing
+    // after the user typed would otherwise put the prefilled amount back over their input.
+    let current = true;
+    void apiGet<Invoice[]>(`/invoices?company_id=${companyId}&status=open&limit=100`)
       .then((rows) => {
+        if (!current) return;
         const sorted = [...rows].sort((a, b) =>
           a.due_date === b.due_date
             ? a.issue_date.localeCompare(b.issue_date)
@@ -108,8 +113,11 @@ export function RecordPaymentDialog({
           setAlloc({ [target.id]: target.balance_due });
         }
       })
-      .catch(() => setOpenInvoices([]));
-  }, [open, company, invoiceId]);
+      .catch(() => current && setOpenInvoices([]));
+    return () => {
+      current = false;
+    };
+  }, [open, companyId, invoiceId]);
 
   const amountOk = money.test(f.amount.trim());
   const allocated = useMemo(
