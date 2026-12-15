@@ -213,23 +213,28 @@ export function QuotationBuilder({
       .catch(() => setContacts([]));
   }, [company]);
 
-  // Product lines without a tax category take the product's.
+  // Product lines (e.g. copied from a deal) take the product's unit, HSN/SAC and tax category.
   const productById = useMemo(() => new Map((products.data ?? []).map((p) => [p.id, p])), [products.data]);
   useEffect(() => {
-    setLines((ls) =>
-      ls.map((l) => {
+    if (!productById.size) return;
+    setLines((ls) => {
+      let changed = false;
+      const next = ls.map((l) => {
         const p = l.product_id ? productById.get(l.product_id) : undefined;
-        return p && !l.tax_category_id
-          ? {
-              ...l,
-              tax_category_id: p.tax_category_id,
-              unit: l.unit || p.unit,
-              hsn_sac: l.hsn_sac || (p.hsn_sac ?? ""),
-            }
-          : l;
-      }),
-    );
-  }, [productById]);
+        if (!p || l.tax_category_id) return l;
+        changed = true;
+        return { ...l, tax_category_id: p.tax_category_id, unit: p.unit, hsn_sac: l.hsn_sac || (p.hsn_sac ?? "") };
+      });
+      return changed ? next : ls;
+    });
+  }, [productById, lines]);
+
+  // New quotations start with the organization's default terms.
+  const settings = useResource<{ default_terms: string | null }>(quotation ? null : "/settings/sales");
+  useEffect(() => {
+    const terms = settings.data?.default_terms;
+    if (terms) setForm((f) => (f.terms ? f : { ...f, terms }));
+  }, [settings.data]);
 
   async function pickProduct(index: number, productId: string) {
     const p = productById.get(productId);
@@ -534,7 +539,7 @@ export function QuotationBuilder({
                           onChange={(e) =>
                             updateLine(i, { discount_type: e.target.value as LineForm["discount_type"] })
                           }
-                          style={{ width: 62 }}
+                          style={{ width: 72, flex: "none" }}
                         >
                           <option value="">—</option>
                           <option value="percent">%</option>
