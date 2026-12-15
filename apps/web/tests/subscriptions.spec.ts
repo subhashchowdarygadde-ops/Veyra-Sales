@@ -77,7 +77,9 @@ test("E2E-SUB-001 plan, subscription, first invoice, pause, resume and cancel at
     .getByRole("list", { name: "Matches" })
     .getByRole("button", { name: "Western Ghats Logistics" })
     .click();
-  await page.getByLabel("Plan", { exact: true }).selectOption({ label: "Cloud Ops Monthly · Monthly · ₹15,000.00" });
+  await page
+    .getByLabel("Plan", { exact: true })
+    .selectOption({ label: "Cloud Ops Monthly · Monthly · ₹15,000.00" });
   await page.getByRole("button", { name: "Create subscription" }).click();
   await expect(page.getByRole("heading", { name: "Cloud Ops Monthly" })).toBeVisible();
   await expect(page.getByText("Active", { exact: true })).toBeVisible();
