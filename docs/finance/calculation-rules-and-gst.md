@@ -164,6 +164,14 @@ As implemented (Phase 4): the overpayment default is "keep as credit"; refunds a
 - Statement: opening balance at the start date, then invoices (debit) and payments, credit notes and refunds (credit) with a running balance. Closing balance = unpaid invoices − unused credit.
 - Reminders: offsets in days from the due date (default −3, 1, 7, 15, 30). A daily run sends at most the latest due step per invoice, skips steps on or before the issue date, and a unique index stops a step being sent twice. Each email carries a new customer link.
 
+### 9b. Online payments (Phase 5a, ADR-0007)
+
+- The customer pays the invoice's balance due at the moment the checkout starts, in the invoice currency, converted to the gateway's integer minor units (₹11,800.00 → 1180000; ¥900 → 900). Stripe charges three-decimal currencies only in steps of 0.010; other amounts are refused before any checkout.
+- Money is recorded only from the gateway's own record of the checkout, read back through its API: status paid, the amount and currency it reports. The receipt is dated the organization's today, method "online", reference the gateway payment id.
+- Allocation: up to the invoice's balance at that moment. If the gateway reports a different amount, or the invoice was paid or voided meanwhile, the full amount received is still recorded, the excess stays as the customer's unallocated credit, and the payment is flagged for review.
+- A payment that is still clearing (bank debits) keeps the invoice open and blocks a second checkout until it settles or fails.
+- Refunds through the gateway come out of the payment's unallocated amount. To refund money applied to an invoice, first issue a credit note or remove the allocation.
+
 ## 10. Statutory checklist before claiming compliance
 
 | Item | Status |

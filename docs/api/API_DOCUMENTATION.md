@@ -138,3 +138,23 @@ Totals are computed on the server. Amounts are decimal strings with two decimals
 | `GET /companies/{id}/billing-summary` | Returns `currencies[]`, one block per currency; amounts are never converted. |
 
 Amounts are decimal strings at the currency's precision (`"1050.00"`, `"900"` for JPY, `"12.345"` for KWD). A value with more decimals than the currency allows is a validation error.
+
+## Endpoints (Phase 5a: online payments)
+
+| Endpoint | Permission | Notes |
+|---|---|---|
+| `GET /payment-gateways` | `billing_settings:manage` or `payment:read` | Connected gateways (keys shown only as hints), webhook URL, `configured` (server has `GATEWAY_SECRETS_KEY`) |
+| `POST /payment-gateways` | `billing_settings:manage` | `{provider, secret_key, public_key?, webhook_secret?}`. Keys are verified with the gateway first; a second call for the same provider replaces the keys |
+| `PATCH /payment-gateways/{id}` | `billing_settings:manage` | `webhook_secret`, `public_key`, `status` (active/disabled) |
+| `POST /payment-gateways/{id}/test` | `billing_settings:manage` | Re-verifies the stored keys |
+| `POST /invoices/{id}/checkout-link` | `payment:record` | Hosted checkout for the balance due (staff payment link). Reuses an open checkout with 10+ minutes left |
+| `GET /online-payments?status=&needs_review=&invoice_id=&limit=` | `payment:read` | Checkouts with gateway ids, receipt, review reason; summary of failed and pending webhook events |
+| `POST /online-payments/{id}/refresh` | `payment:record` | Reads the checkout back from the gateway now |
+| `POST /online-payments/{id}/resolve-review` | `payment:record` | `{note}`; clears the review flag (audited) |
+| `POST /payments/{id}/gateway-refund` | `payment:reverse` | `{amount, reason}` and a required `Idempotency-Key`. Up to the payment's unallocated amount |
+| `GET /public/invoices/{token}/pay` | customer link | Whether online payment is offered, amount, provider, test mode, a payment still being confirmed |
+| `POST /public/invoices/{token}/pay` | customer link | Starts (or reuses) a hosted checkout; returns `checkout_url` |
+| `GET /public/invoices/{token}/pay/{attempt}` | customer link | Return page: reads the checkout back from the gateway and returns its status. Never settles from the redirect itself |
+| `POST /webhooks/{provider}/{token}` | gateway signature | Raw body; 200 for stored and duplicate events (`duplicate: true`), 400 `invalid_signature`, 404 unknown endpoint |
+
+Online payments are recorded as `method: "online"` with `reference` = the gateway payment id, `gateway_provider`, and `recorded_by: null` (the system). Audit actions: `payment_gateway.connected|keys_replaced|updated|disabled|verified`, `online_payment.checkout_created|succeeded|failed|expired|flagged|review_resolved`; outbox event `payment.online_succeeded`.

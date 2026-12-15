@@ -6,6 +6,15 @@ All notable changes to VEYRA Sales. Format: [Keep a Changelog](https://keepachan
 
 ### Added
 
+- Online payments (Phase 5a, ADR-0007): each organization connects its own Stripe account (secret or restricted key and webhook signing secret, verified with Stripe and stored encrypted with AES-256-GCM); customers pay an invoice's balance on Stripe's hosted checkout from the invoice link; staff can create payment links; signed webhooks (raw-body HMAC, 5-minute tolerance, several signatures while a secret is rolled) stored once per event id; invoices settled only from the checkout read back from Stripe, never from the browser redirect; declined cards, delayed bank debits and failed debits handled; amount differences and invoices settled another way recorded and flagged for review; webhook processing retried with backoff and quiet checkouts read back by the background job; refunds of online payments through Stripe with an Idempotency-Key; migration `0006_online_payments` with database guards against recording one gateway payment twice or reopening a settled checkout.
+- Screens: Payment gateways settings (connect, webhook URL and events, test, turn off), Pay now and the return status on the customer invoice page, Online payments list (needs review, being confirmed, check status, mark reviewed), online payments panel and payment link on the invoice, Refund to customer on online payments.
+- A local Stripe stand-in for API and browser tests (`apps/api/test/support/stripe-standin.ts`).
+
+### Changed
+
+- Database schema tests revert to a named migration (`revertTo`) instead of counting steps.
+- Audit and outbox entries can be written by the system (verified webhooks, jobs) as well as users.
+
 - Global foundation (ADR-0006): `packages/country-packs` with packs for India, UAE, UK, US and a generic pack (regions, postal codes, tax ID types and validation, phone formats, payment method hints, tax reporting currency); a regime-neutral tax engine (India GST unchanged, VAT, US manual sales tax by jurisdiction components, no tax); per-document currency with exchange rate where required; configurable document number patterns; late-fee terms; amount in words as an option; migration `0005_global` moving existing organizations to India / INR / GST with identical totals.
 - Global web UI: onboarding by country (currency, financial year and tax registration question from the pack), tax registrations for any country (`/settings/tax-registrations`; `/settings/gst` redirects), country and region fields only where the pack has a list, tax categories by component and US sales tax rates, currency on deals, quotations, invoices, payments and credit notes, totals per currency on the deals board, dashboard, receivables, statements and reports, locale-aware number and date formatting, and a first i18n catalogue (`apps/web/src/i18n`) for shared vocabulary (navigation, tax treatments and statuses, payment methods); the remaining screen text moves into it incrementally.
 - End-to-end tests for a UK seller (VAT in pounds), a UAE seller (US dollar invoice with AED rate) and a US seller (state and district sales tax).

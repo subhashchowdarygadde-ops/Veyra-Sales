@@ -1,16 +1,18 @@
 # Test Report
 
-Execution date: 15–16 Dec 2026 (IST) · Environment: Linux, Node 22, PostgreSQL 16 (local server; CI uses the `postgres:16` service container), Chromium via Playwright 1.66 · Branch: `global-foundation-2`.
+Execution date: 16 Dec 2026 (IST) · Environment: Linux, Node 22, PostgreSQL 16 (local server; CI uses the `postgres:16` service container), Chromium via Playwright 1.66 · Branch: `phase-5a-online-payments`.
 
-**Summary: 184 written · 184 executed · 184 passed · 0 failed** (47 money + 15 country packs + 30 database + 83 API + 9 end-to-end in the browser). No tests skipped. The table below was generated from the JSON reporters of that run; the end-to-end suite passed in two consecutive full runs after the last change.
+**Summary: 199 written · 199 executed · 199 passed · 0 failed** (47 money + 15 country packs + 30 database + 97 API + 10 end-to-end in the browser). No tests skipped. The table below was generated from the JSON reporters of that run.
 
 Financial verification: `FIN-010` compares the calculation engine with an independent integer-only (BigInt minor units) implementation on 3,000 seeded random documents; `FIN-001…006` use hand-computed expected values with the working in comments. India GST results are unchanged by the regime-neutral engine: the Phase 3 and 4 GST tests run unmodified in their assertions against the new tax model.
 
 Global foundation coverage: country packs (IN, AE, GB, US, generic) for reference data, tax IDs, phones and addresses; VAT, US manual sales tax and no-tax regimes; per-document currency with currency minor units (JPY 0, USD 2, and so on) enforced by a database scale trigger; exchange rate required where the tax reporting currency is the base currency (UAE, UK); totals, receivables and pipeline values reported per currency and never converted. End-to-end: E2E-GLB-001 (UK seller, VAT invoice in pounds), E2E-GLB-002 (UAE seller, US dollar invoice with AED rate), E2E-GLB-003 (US seller, state and district sales tax), plus the India suite E2E-001…006.
 
-Not yet covered (planned): performance tests (k6); online payments and webhooks (Phase 5); the full customer portal beyond the single-invoice link (Phase 5); non-English locales and right-to-left layout (out of MVP scope). Critical scenarios: 1 (CRM-LD-003/004, E2E-003), 2 (SAL-Q-001, E2E-005), 3 (SAL-SO-001, BIL-INV-001, E2E-006), 4 (BIL-PAY-001, E2E-006), 5 (BIL-OVD-001 with a test clock, E2E-006 with a back-dated invoice), 6 (BIL-CN-001, E2E-006), 7 (CRM-VIS-001, BIL-SEC-001), 8 (TEN-001/002, CRM-TEN-001, DB-RLS, DB-BIL-001/004, BIL-SEC-001), 9 for invoices (BIL-SEC-002, DB-BIL-005, E2E-006), 10 (BIL-CON-001). Financial workflows are tested against a real PostgreSQL database with no mocks; BIL-EMAIL-001 delivers to a real local SMTP server.
+Online payments (Phase 5a): `apps/api/test/online-payments.test.ts` (ONL-*) and E2E-PAY-001 cover a successful online payment, a failed one (declined card, failed bank debit), duplicate and concurrent webhooks, bad, stale and wrong-secret signatures, tenant isolation of webhooks, the redirect-is-not-payment rule, amount mismatches, an invoice settled another way, gateway outages with retry, gateway refunds with idempotency, and database guards against double recording. They run against a local stand-in for the Stripe API with real HMAC signatures; **they have not been run against Stripe itself** (this environment cannot reach api.stripe.com). The Stripe test-mode checklist in TESTING.md must be run before go-live.
 
-Fixes found by tests in this round: the pipeline board summed deal values across currencies (now totals per currency, CRM board test adds a USD deal); deal products rounded to 2 decimals (JPY test GLB-CUR-001 now expects whole yen); E2E-006 computed its back-dated invoice date in the container's UTC clock while the organization counts days in India time, so it failed between 00:00 and 05:30 IST (now computed in Asia/Kolkata, not loosened). The end-to-end web server raises the per-IP rate limit to 5,000 a minute because all nine browser tests share one IP; production keeps 300.
+Not yet covered (planned): Razorpay (Phase 5b); recurring billing (5c); the customer portal beyond the single-invoice link (5d); performance tests (k6); non-English locales and right-to-left layout (out of MVP scope). Critical scenarios: 1 (CRM-LD-003/004, E2E-003), 2 (SAL-Q-001, E2E-005), 3 (SAL-SO-001, BIL-INV-001, E2E-006), 4 (BIL-PAY-001, E2E-006), 5 (BIL-OVD-001 with a test clock, E2E-006 with a back-dated invoice), 6 (BIL-CN-001, E2E-006), 7 (CRM-VIS-001, BIL-SEC-001), 8 (TEN-001/002, CRM-TEN-001, DB-RLS, DB-BIL-001/004, BIL-SEC-001), 9 for invoices (BIL-SEC-002, DB-BIL-005, E2E-006), 10 (BIL-CON-001). Financial workflows are tested against a real PostgreSQL database with no mocks; BIL-EMAIL-001 delivers to a real local SMTP server.
+
+Fixes found by tests in the Global foundation round: the pipeline board summed deal values across currencies (now totals per currency, CRM board test adds a USD deal); deal products rounded to 2 decimals (JPY test GLB-CUR-001 now expects whole yen); E2E-006 computed its back-dated invoice date in the container's UTC clock while the organization counts days in India time, so it failed between 00:00 and 05:30 IST (now computed in Asia/Kolkata, not loosened). The end-to-end web server raises the per-IP rate limit to 5,000 a minute because all nine browser tests share one IP; production keeps 300.
 
 | File | Test | Result |
 |---|---|---|
@@ -150,6 +152,20 @@ Fixes found by tests in this round: the pipeline board summed deal values across
 | `apps/api/test/global.test.ts` | currencies and precision (GLB-CUR) > GLB-CUR-001 a yen invoice has no decimals; payments must match the invoice currency and precision | Pass |
 | `apps/api/test/global.test.ts` | currencies and precision (GLB-CUR) > GLB-CUR-002 Kuwaiti dinars keep three decimals; org currency is fixed once documents exist | Pass |
 | `apps/api/test/global.test.ts` | currencies and precision (GLB-CUR) > GLB-NUM-001 number patterns are checked against the country's length limit | Pass |
+| `apps/api/test/online-payments.test.ts` | gateway connection (ONL-GW) > ONL-GW-001 verifies keys with the gateway, stores them encrypted, never returns them, and needs billing settings permission | Pass |
+| `apps/api/test/online-payments.test.ts` | gateway connection (ONL-GW) > ONL-GW-002 without GATEWAY_SECRETS_KEY nothing can be connected and invoices offer no online payment | Pass |
+| `apps/api/test/online-payments.test.ts` | checkout and webhooks (ONL-PAY) > ONL-PAY-001 successful online payment: the redirect alone settles nothing; the signed webhook plus the gateway's record does | Pass |
+| `apps/api/test/online-payments.test.ts` | checkout and webhooks (ONL-PAY) > ONL-PAY-002 duplicate webhooks: repeated, overlapping and concurrent deliveries record the payment once | Pass |
+| `apps/api/test/online-payments.test.ts` | checkout and webhooks (ONL-PAY) > ONL-PAY-003 failed online payment: a declined card keeps the invoice open; a bank debit that fails later marks the attempt failed | Pass |
+| `apps/api/test/online-payments.test.ts` | checkout and webhooks (ONL-PAY) > ONL-PAY-004 a delayed bank debit that clears settles the invoice when the gateway says so | Pass |
+| `apps/api/test/online-payments.test.ts` | webhook security (ONL-SEC) > ONL-SEC-001 rejects bad, stale and wrong-secret signatures and unknown endpoints, storing nothing | Pass |
+| `apps/api/test/online-payments.test.ts` | webhook security (ONL-SEC) > ONL-SEC-002 tenant isolation: an event about another organization's checkout changes nothing, even when correctly signed | Pass |
+| `apps/api/test/online-payments.test.ts` | webhook security (ONL-SEC) > ONL-SEC-003 trusts the gateway's record over the event: a 'completed' event for an unpaid checkout records nothing | Pass |
+| `apps/api/test/online-payments.test.ts` | reconciliation (ONL-REC) > ONL-REC-001 a gateway amount that differs from the invoice balance is recorded as received and flagged for review | Pass |
+| `apps/api/test/online-payments.test.ts` | reconciliation (ONL-REC) > ONL-REC-002 an invoice settled another way: the open checkout is closed; money already paid becomes customer credit to refund | Pass |
+| `apps/api/test/online-payments.test.ts` | reconciliation (ONL-REC) > ONL-REC-003 a gateway outage while processing a webhook: the event is kept and retried by the job with backoff | Pass |
+| `apps/api/test/online-payments.test.ts` | reconciliation (ONL-REC) > ONL-REC-004 the database refuses to record the same gateway payment twice or reopen a settled attempt | Pass |
+| `apps/api/test/online-payments.test.ts` | adapter units (ONL-UNIT) > ONL-UNIT-001 converts amounts to Stripe minor units by currency and refuses what Stripe cannot charge | Pass |
 | `apps/api/test/platform.test.ts` | authentication (AUTH) > AUTH-001 signs up, sets session + CSRF cookies and returns /me | Pass |
 | `apps/api/test/platform.test.ts` | authentication (AUTH) > AUTH-002 rejects a duplicate email (case-insensitive) | Pass |
 | `apps/api/test/platform.test.ts` | authentication (AUTH) > AUTH-003 validates input with field-level errors | Pass |
@@ -195,6 +211,7 @@ Fixes found by tests in this round: the pipeline board summed deal values across
 | `apps/web/tests/global.spec.ts` | E2E-GLB-001 UK seller: onboarding by country, VAT number, customer with a postcode, VAT invoice in pounds paid in full | Pass |
 | `apps/web/tests/global.spec.ts` | E2E-GLB-002 UAE seller: a US dollar invoice needs the AED rate; receivables stay in dollars | Pass |
 | `apps/web/tests/global.spec.ts` | E2E-GLB-003 US seller: jurisdiction sales tax rate set up in the UI and charged by component | Pass |
+| `apps/web/tests/online.spec.ts` | E2E-PAY-001 seller connects Stripe; customer pays an invoice online; a declined card and a cancelled checkout settle nothing | Pass |
 | `apps/web/tests/platform.spec.ts` | E2E-001 owner onboards, adds a GSTIN, invites a rep; the rep sees a restricted workspace | Pass |
 | `apps/web/tests/platform.spec.ts` | E2E-002 signed-out users are sent to login, and bad credentials show one generic error | Pass |
 | `apps/web/tests/sales.spec.ts` | E2E-005 scenario 2 in the browser: deal -> products -> quotation -> send -> customer accepts -> sales order | Pass |

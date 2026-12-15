@@ -22,3 +22,14 @@ Environment: `TEST_DATABASE_OWNER_URL` (superuser on a disposable server). Test 
 ## Running the browser tests
 
 `cd apps/web && npx playwright test --trace off`. The config starts the API and the web app itself. It uses the installed Chrome channel by default; set `PLAYWRIGHT_EXECUTABLE_PATH` to use another Chromium binary (for example `/opt/pw-browsers/chromium` in cloud sandboxes). The API started for these tests sets `RATE_LIMIT_PER_MINUTE=5000`, because every browser test comes from one IP; production keeps the default limit. Tests that back-date documents compute dates in the organization's time zone (Asia/Kolkata for the India suite), as the API does.
+
+## Online payments
+
+API and browser tests run against a local stand-in for the Stripe API (`apps/api/test/support/stripe-standin.ts`): Checkout Sessions, PaymentIntents, refunds, a hosted checkout page and signed webhooks with real HMAC-SHA256. Playwright starts it on port 4200 and points the API at it (`STRIPE_API_BASE`). The stand-in is not Stripe, so before go-live run this checklist with Stripe test-mode keys and the Stripe CLI (`stripe listen --forward-to <API>/api/v1/webhooks/stripe/<token>`), and record the result in TEST_REPORT.md:
+
+1. Connect with a restricted key (Checkout Sessions write, PaymentIntents read, Refunds write): connection succeeds and shows test mode.
+2. Pay with card 4242 4242 4242 4242: invoice paid, receipt reference `pi_…`.
+3. Card 4000 0000 0000 0002 (declined): invoice stays open, failure shown on the online payments list.
+4. `stripe events resend <event>`: acknowledged as duplicate, no second payment.
+5. A delayed method (for example SEPA or ACH test account): "Being confirmed", then paid or failed.
+6. Refund part of an overpayment: refund appears in Stripe and on the payment.

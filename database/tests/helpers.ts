@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { migrateUp, resetDatabase } from "../scripts/migrator.js";
+import { migrateDown, migrateUp, resetDatabase } from "../scripts/migrator.js";
 
 /** Test DBs are created from TEST_DATABASE_OWNER_URL's server with the given database name. */
 export function testUrls(dbName: string) {
@@ -18,6 +18,21 @@ export async function freshDatabase(dbName: string) {
   await resetDatabase(urls.owner);
   await migrateUp({ ownerUrl: urls.owner, appPassword: "test-app-password", log: () => {} });
   return urls;
+}
+
+/**
+ * Revert migrations until `keep` is the latest one applied, so a test can create data the way it
+ * existed before a later migration and then prove what that migration does with it.
+ */
+export async function revertTo(ownerUrl: string, keep: string) {
+  for (;;) {
+    const reverted = await migrateDown({ ownerUrl, log: () => {} });
+    if (reverted === null) throw new Error(`migration ${keep} is not applied`);
+    if (reverted.localeCompare(keep) <= 0) throw new Error(`reverted past ${keep}`);
+    // The next one down is `keep` when the reverted one is its immediate successor.
+    const next = Number(reverted.slice(0, 4)) - 1;
+    if (next === Number(keep.slice(0, 4))) return;
+  }
 }
 
 /** Run `fn` in a transaction as the app role with app.org_id set (or unset when orgId is null). */

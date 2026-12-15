@@ -21,6 +21,14 @@ Report vulnerabilities privately to the repository owner. Do not open public iss
 | Logging          | Cookies and authorization headers redacted                                                                                                                                    | `app.ts`                                                                          |
 | Dependencies     | `pnpm audit --audit-level high` in CI                                                                                                                                         | `.github/workflows/ci.yml`                                                        |
 
+## Online payments (Phase 5a)
+
+- Gateway secret keys and webhook secrets are encrypted at rest with AES-256-GCM; the key (`GATEWAY_SECRETS_KEY`) is held outside the database. Ciphertext is bound to its organization. Keys are verified before storage, never returned by the API and redacted from audit entries.
+- Card details never reach VEYRA Sales: customers pay on the gateway's hosted page.
+- Webhooks are authenticated by HMAC over the raw body with a 5-minute tolerance, stored once per event id, and only trigger a read-back from the gateway; they cannot set amounts or statuses directly. Unknown endpoints return 404; bad signatures 400 and nothing is stored.
+- A payment is never recorded from a browser redirect.
+- Gateway API base URLs cannot be overridden in production.
+
 ## Known gaps / planned
 
 - Email verification and password reset need the email provider (Phase 4/6).

@@ -27,6 +27,7 @@ import {
 } from "@/components/ui";
 import { crmStyles as s } from "@/components/crm/common";
 import { DocumentView, salesStyles as ss } from "@/components/sales/document-view";
+import { InvoiceOnlinePayments } from "@/components/billing/online";
 import {
   CreditNoteDialog,
   EmailFields,
@@ -349,6 +350,13 @@ export default function InvoicePage() {
                 </Button>
               </Actions>
             </Panel>
+          ) : null}
+          {can("payment:read") && d.status !== "draft" ? (
+            <InvoiceOnlinePayments
+              invoiceId={d.id}
+              payable={["issued", "partially_paid"].includes(d.status)}
+              canRecord={can("payment:record")}
+            />
           ) : null}
           {d.reminders.length ? (
             <Panel title="Reminders">

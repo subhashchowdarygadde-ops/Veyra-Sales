@@ -7,4 +7,13 @@ export { ReminderService } from "./application/reminder-service.js";
 export { BillingSettingsService } from "./application/settings-service.js";
 export { renderInvoicePdf, renderCreditNotePdf, renderStatementPdf } from "./application/pdf.js";
 export { billingRoutes } from "./presentation/routes.js";
-export { seedBillingDefaults } from "./application/billing-common.js";
+export {
+  seedBillingDefaults,
+  findInvoiceShare,
+  loadBillingSettings,
+  loadInvoice,
+  amountIn,
+  publicInvoiceUrl,
+  billingEmailFor,
+} from "./application/billing-common.js";
+export { recordPaymentTx, type GatewayPaymentSource } from "./application/payment-service.js";

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { beforeAll, describe, expect, it } from "vitest";
-import { migrateDown, migrateUp } from "../scripts/migrator.js";
-import { asTenant, freshDatabase, seedOrg } from "./helpers.js";
+import { migrateUp } from "../scripts/migrator.js";
+import { asTenant, freshDatabase, revertTo, seedOrg } from "./helpers.js";
 
 /** Schema-level guarantees of migration 0004 (billing). The API tests cover behaviour. */
 let urls: { owner: string; app: string };
@@ -23,8 +23,7 @@ const BILLING_TABLES = [
 
 beforeAll(async () => {
   urls = await freshDatabase("veyra_sales_billingtest");
-  await migrateDown({ ownerUrl: urls.owner, log: () => {} }); // 0005
-  await migrateDown({ ownerUrl: urls.owner, log: () => {} }); // 0004
+  await revertTo(urls.owner, "0003_sales");
   a = await seedOrg(urls.app, "billing-a"); // exists before 0004
   await migrateUp({ ownerUrl: urls.owner, appPassword: "test-app-password", log: () => {} });
   b = await seedOrg(urls.app, "billing-b");

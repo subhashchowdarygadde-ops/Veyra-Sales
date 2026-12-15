@@ -25,7 +25,7 @@
   }
 }
 ```
-Standard codes: `validation_failed` (422), `unauthenticated` (401), `forbidden` (403), `not_found` (404), `conflict` (409), `idempotency_mismatch` (422), `rate_limited` (429), `invalid_state_transition` (409), `internal_error` (500). Internal details and stack traces are never returned.
+Standard codes: `validation_failed` (422), `unauthenticated` (401), `forbidden` (403), `not_found` (404), `conflict` (409), `idempotency_mismatch` (422), `rate_limited` (429), `invalid_state_transition` (409), `invalid_signature` (400, webhook signature check failed), `gateway_not_configured` (409, online payments not set up on the server), `gateway_unavailable` (502, the payment gateway did not answer; safe to retry), `internal_error` (500). Internal details and stack traces are never returned.
 
 **Pagination:** cursor-based, `?limit=` (default 25, max 100) and `?cursor=`. **Filtering:** `?filter[field]=value`, `?filter[field][gte]=`. **Sorting:** `?sort=field,-other`.
 

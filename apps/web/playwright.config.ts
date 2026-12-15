@@ -26,6 +26,13 @@ export default defineConfig({
   },
   webServer: [
     {
+      // Local stand-in for the Stripe API and hosted checkout (apps/api/test/support), never Stripe itself.
+      command: "pnpm --filter @veyra-sales/api exec tsx test/support/run-stripe-standin.ts",
+      url: "http://127.0.0.1:4200/_control/health",
+      reuseExistingServer: false,
+      env: { STRIPE_STANDIN_PORT: "4200" },
+    },
+    {
       command: "pnpm --filter @veyra-sales/api exec tsx src/server.ts",
       // Playwright starts web servers before globalSetup creates the database, so wait for liveness only.
       url: "http://localhost:4100/health/live",
@@ -34,7 +41,11 @@ export default defineConfig({
         NODE_ENV: "test",
         DATABASE_URL: app.toString(),
         API_PORT: "4100",
+        API_PUBLIC_URL: "http://localhost:4100",
         WEB_PUBLIC_URL: "http://localhost:3100",
+        // Online payments against the local stand-in. Test-only key, not a secret.
+        GATEWAY_SECRETS_KEY: "ZTJlLW9ubHktZ2F0ZXdheS1lbmNyeXB0aW9uLWtleSE=",
+        STRIPE_API_BASE: "http://127.0.0.1:4200",
         SESSION_SECRET: "e2e-session-secret-e2e-session-secret-0123456789",
         LOG_LEVEL: "warn",
         // Every test browser shares one IP; the per-IP limit is tested in the API suite.
