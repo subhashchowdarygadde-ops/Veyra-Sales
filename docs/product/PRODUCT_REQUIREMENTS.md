@@ -33,3 +33,19 @@ Scope, modules, journeys, priorities and open decisions are defined in `docs/BLU
 | PR-2.8 | Customer 360 | Contacts, deals with totals, timeline; billing shown as not yet available rather than zeros | Verified (CRM-360-001) |
 | PR-2.9 | Record visibility | Reps own, managers team, owners all; out-of-scope ids return 404; assignment limited to scope | Verified (CRM-VIS-001) |
 | PR-2.10 | Import / export | CSV import with dry run, row errors and duplicate skipping; CSV export of visible records with formula protection | Verified (CRM-CSV-001…003) |
+
+## Phase 3: Sales enablement
+
+| ID | Requirement | Acceptance criteria | Status |
+|---|---|---|---|
+| PR-3.1 | Products and services | SKU/code unique; unit; HSN/SAC validated; selling and cost price (cost needs permission); tax category; discount eligibility; categories; active/inactive; no inventory | Verified (SAL-CAT-002) |
+| PR-3.2 | Tax categories | Default GST categories seeded; rates effective-dated; the rate in force on the document date applies | Verified (SAL-CAT-001, 003, DB-SAL-002, 003) |
+| PR-3.3 | Price lists | Customer-specific prices with fallback to selling price | Verified (SAL-PL-001) |
+| PR-3.4 | Quotations | Lines, line and document discounts, taxes, terms, validity, notes; CGST/SGST vs IGST by place of supply; SEZ/export/LUT; no GST for unregistered supplier | Verified (SAL-Q-001…004, 007) |
+| PR-3.5 | Versions | Sending locks a version; revising creates a new one and keeps the original | Verified (SAL-Q-002) |
+| PR-3.6 | Statuses | draft/sent/accepted/rejected/expired/cancelled; expired derived from validity | Verified (SAL-Q-002) |
+| PR-3.7 | PDF | Generated from the version snapshot; Indian formatting and amount in words | Verified (SAL-Q-006) |
+| PR-3.8 | Customer acceptance (scenario 2) | Customer link to view, download, accept or reject; full history | Verified (SAL-Q-001, E2E-005) |
+| PR-3.9 | Email sharing | Email queued with the link | Implemented: queued only, delivery needs a mail provider |
+| PR-3.10 | Sales orders (scenario 3 to the order) | From accepted quotations only, one live order per quotation, statuses and history | Verified (SAL-SO-001, 002); invoice step in Phase 4 |
+| PR-3.11 | Sales reporting | Funnel, win rate, orders, top products, by salesperson | Verified (SAL-RPT-001) |

@@ -67,3 +67,22 @@ All tables carry `organization_id`, forced RLS (`tenant_isolation` policy) and c
 | `tags`, `entity_tags` | Labels on leads, contacts, companies, deals | Tag names unique per org, case-insensitive |
 
 Permissions added: `crm:export`, `crm:import`.
+
+## 0003_sales
+
+Same rules as 0002: `organization_id`, forced RLS and composite foreign keys on every table. Existing organizations get sales settings and the default tax categories during the migration.
+
+| Table | Purpose | Key rules |
+|---|---|---|
+| `sales_settings` | One row per org | Prefixes `^[A-Z0-9]{1,5}$`, validity 1–365 days, default terms, round-off, sales orders on/off |
+| `tax_categories`, `tax_rates` | GST categories and their rates over time | Rates are effective-dated; a gist exclusion constraint stops overlapping periods |
+| `product_categories`, `products` | Catalogue (no inventory) | SKU unique per org; HSN/SAC format; decimal prices; trigram index on name |
+| `price_lists`, `price_list_items` | Customer-specific prices | One price per product per list; `companies.price_list_id` assigns a list |
+| `deal_items` | Products on a deal | Deal value follows the lines |
+| `quotations`, `quotation_versions` | Quotation header and immutable versions | Number per financial year; a sent version is never changed; `current_version_id` points at the latest; share token stored as a SHA-256 hash |
+| `sales_orders` | Orders from accepted quotations | At most one non-cancelled order per quotation (partial unique index) |
+| `document_items` | Lines of quotation versions and orders | Exactly one parent; amounts and tax snapshot per line |
+| `document_events` | History of quotations and orders | Who, what, when; customer actions marked `portal_customer` |
+| `email_messages` | Outgoing email queue | Status `queued` until a provider is connected |
+
+Function: `app_find_quotation_share(bytea)` (SECURITY DEFINER) maps a hashed customer token to its organization and quotation before a tenant is known.

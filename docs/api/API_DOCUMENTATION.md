@@ -64,3 +64,29 @@ Duplicates: `409 conflict` with `details[].code = "duplicate"` (hard: same GSTIN
 | `POST /activities`, `GET/PATCH /activities/{id}`, `POST /activities/{id}/complete` \| `reopen` \| `cancel` | `activity:write` | Notes are `type: "note"` |
 | `GET /tags` | member | |
 | `GET /exports/{leads\|companies\|contacts\|deals}` | `crm:export` + read | CSV (UTF-8 with BOM); cells starting with `= + - @` are prefixed with `'` |
+
+## Endpoints (Phase 3: Sales enablement)
+
+Amounts, quantities and rates are decimal strings. Quotation and order totals are computed on the server by `packages/money`; clients never send totals. Record scope (own/team/all) applies to quotations and sales orders the same way as to deals.
+
+| Method & path | Permission | Notes |
+|---|---|---|
+| `GET/POST /products`, `GET/PATCH /products/{id}` | `product:read` / `product:write` | `kind` goods/service; HSN 4/6/8 digits, SAC `99xxxx`; `cost_price` only with `product:read_cost`; `is_active` archives |
+| `GET /products/{id}/price?company_id=` | `product:read` | Price from the customer's price list, else selling price |
+| `GET/POST /product-categories` | `product:read` / `product:write` | |
+| `GET/POST /tax-categories`, `POST /tax-categories/{id}/rates`, `/archive`, `/restore` | `product:read` / `tax:manage` | A new rate must start after the latest one and closes it; rates never overlap |
+| `GET/POST /price-lists`, `GET/PATCH /price-lists/{id}`, `PUT /price-lists/{id}/items` | `product:read` / `product:write` | `PUT items` replaces the whole list; assign to a customer with `price_list_id` on the company |
+| `GET/PUT /deals/{id}/items` | `deal:read` / `deal:write` | Open deals only; the deal value becomes the sum of its lines |
+| `POST /quotations/preview` | `quotation:write` | Same calculation as saving; nothing is stored |
+| `GET/POST /quotations`, `GET/PATCH /quotations/{id}` | `quotation:read` / `quotation:write` | `status` filter includes `expired` (derived: sent and past `valid_until` in the org timezone). Create from a deal copies its lines. Only drafts can be edited |
+| `GET /quotations/{id}/versions/{version}`, `GET /quotations/{id}/history` | `quotation:read` | Every version stays readable |
+| `GET /quotations/{id}/pdf?version=&download=1` | `quotation:read` | PDF rendered from the version snapshot |
+| `POST /quotations/{id}/send` | `quotation:send` | Locks the version, issues the customer link, and with `email` queues a message. **Email delivery is not connected yet**: messages stay queued |
+| `POST /quotations/{id}/share-link` | `quotation:send` | Rotates the link; the old one stops working |
+| `POST /quotations/{id}/revise` | `quotation:write` | New draft version; earlier versions are preserved |
+| `POST /quotations/{id}/accept`, `/reject`, `/cancel` | `quotation:send` / `quotation:write` | Records the customer's decision on their behalf; reject needs a reason |
+| `POST /quotations/{id}/sales-order` | `sales_order:write` | Accepted quotations only; `409` if a live order exists or orders are switched off |
+| `GET /sales-orders`, `GET/PATCH /sales-orders/{id}`, `POST /sales-orders/{id}/status` | `sales_order:read` / `sales_order:write` | confirmed → in_progress → fulfilled; cancel needs a reason |
+| `GET/PATCH /settings/sales` | `org:read` / `org:manage` | Prefixes, validity days, default terms, round-off, sales orders on/off |
+| `GET /reports/sales?from=&to=` | `report:read` | Funnel, win rate, orders, top products, by salesperson |
+| `GET /public/quotations/{token}`, `/pdf`, `POST /accept`, `/reject` | none (customer link) | Rate limited; token stored only as a hash; link expires 30 days after `valid_until`; decisions are audited as `portal_customer` |
