@@ -63,7 +63,7 @@ Inputs: supplier GSTIN state (from the issuing organization's registration), **p
 | Supplier state = place of supply, union territory without legislature | CGST (rate/2) + UTGST (rate/2) |
 | Supplier state ≠ place of supply | IGST (full rate) |
 | Supply to SEZ unit/developer | IGST, or zero-rated under LUT (no tax charged, LUT reference recorded) |
-| Export | IGST or zero-rated under LUT, place of supply = "Other territory (97)" |
+| Export | IGST or zero-rated under LUT; place of supply stored as code 96 "Foreign country" (e-invoice convention) **[Verify]** |
 | Compensation cess applicable | Cess component added per tax category |
 | Reverse charge | Tax shown, `reverse_charge = true`, tax not added to amount payable |
 | Exempt / nil-rated / non-GST | Zero components, category recorded for reporting |
@@ -75,6 +75,14 @@ Place-of-supply defaults **[Verify against IGST Act ss.10 and 12–13]**:
 - User can override place of supply on a draft with a reason; override is audited.
 
 Rates are **never hardcoded**: `tax_categories` → `tax_components (type, rate, effective_from, effective_to)`. The September 2025 GST rate rationalisation (moving most goods and services to 5% / 18% slabs, with a 40% slab for specific goods) is a good example of why rates are effective-dated data. **[Verify current slabs before seeding defaults.]**
+
+### 5a. How sales documents apply this (implemented in Phase 3)
+
+- **Place of supply** is resolved in this order unless the user picks one: customer GSTIN state, default shipping address state, default billing address state, customer company state, supplier state. Customers outside India get code 96. **[Verify with a CA for goods vs services rules.]**
+- **Supply type** defaults from the customer's GST treatment: SEZ → `sez_with_payment`, overseas → `export_with_payment`; the user can switch to the LUT variants (no tax charged).
+- **No GST is charged** when the issuing organization has no GST registration, or the line's tax category is exempt, nil-rated or non-GST.
+- The **rate** used is the one effective on the document's issue date; the rate and components are copied onto each line so later rate changes never alter a sent quotation.
+- Discount eligibility: a product marked not discountable refuses line discounts and is left out of document-discount allocation.
 
 ## 6. GST invoice content (CGST Rule 46)
 

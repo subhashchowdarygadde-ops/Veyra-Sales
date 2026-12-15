@@ -1,12 +1,12 @@
 # Test Report
 
-Execution date: 14 Dec 2026 · Environment: Linux, Node 22, PostgreSQL 16.15 (local server; CI uses the `postgres:16` service container) · Commit: Phase 2 branch `phase-2-crm`.
+Execution date: 15 Dec 2026 · Environment: Linux, Node 22, PostgreSQL 16.15 (local server; CI uses the `postgres:16` service container) · Commit: Phase 3 branch `phase-3-sales`.
 
-**Summary: 92 written · 92 executed · 92 passed · 0 failed** (26 money + 15 database + 47 API + 4 end-to-end in Chrome). No tests skipped.
+**Summary: 113 written · 113 executed · 113 passed · 0 failed** (26 money + 21 database + 61 API + 5 end-to-end in Chrome). No tests skipped.
 
 Financial verification: `FIN-010` compares the calculation engine with an independent integer-only (BigInt paise) implementation on 3,000 seeded random documents; `FIN-001…006` use hand-computed expected values with the working in comments.
 
-Not yet covered (planned): performance tests (k6), concurrency tests for numbering/allocations (Phase 4), the brief's remaining critical scenarios (2–6, 8–10) as their modules land. Scenario 1 (lead to customer without duplicates) is covered by CRM-LD-003/004 and E2E-003; scenario 7 (rep visibility) by CRM-VIS-001.
+Not yet covered (planned): performance tests (k6), concurrency tests for numbering/allocations (Phase 4), the brief's remaining critical scenarios (4–6, 8–10) as their modules land; the invoice step of scenario 3 lands with Phase 4. Scenario 1 (lead to customer without duplicates) is covered by CRM-LD-003/004 and E2E-003; scenario 7 (rep visibility) by CRM-VIS-001. Scenario 2 (deal to accepted quotation with full history) is covered by SAL-Q-001 and E2E-005; scenario 3 up to the sales order by SAL-SO-001 and E2E-005.
 
 | File | Test | Result |
 |---|---|---|
@@ -107,3 +107,31 @@ Not yet covered (planned): performance tests (k6), concurrency tests for numberi
 | `database/tests/rls.test.ts` | migrations (DB-MIG-001) > round-trips every migration down and back up on a fresh database | Pass |
 | `apps/web/tests/crm.spec.ts` | E2E-003 scenario 1 in the browser: a lead becomes a customer with a deal that is won | Pass |
 | `apps/web/tests/crm.spec.ts` | E2E-004 deals board: move a deal between stages and record why it was lost | Pass |
+
+## Phase 3: Sales enablement
+
+The migration round trip `DB-MIG-001` now walks 0003 → 0002 → 0001 → empty and back up.
+
+| File | Test | Result |
+|---|---|---|
+| `apps/api/test/sales.test.ts` | catalogue (SAL-CAT) > SAL-CAT-001 seeds GST categories effective 22 Sep 2025 for every new organization | Pass |
+| `apps/api/test/sales.test.ts` | catalogue (SAL-CAT) > SAL-CAT-002 validates products, keeps SKUs unique and hides cost price without product:read_cost | Pass |
+| `apps/api/test/sales.test.ts` | catalogue (SAL-CAT) > SAL-CAT-003 applies the tax rate in force on the document date when a rate changes | Pass |
+| `apps/api/test/sales.test.ts` | catalogue (SAL-CAT) > SAL-PL-001 uses the customer's price list, falling back to the selling price | Pass |
+| `apps/api/test/sales.test.ts` | quotations (SAL-Q) > SAL-Q-001 scenario 2: deal -> products -> quotation -> send -> customer acceptance, with full history | Pass |
+| `apps/api/test/sales.test.ts` | quotations (SAL-Q) > SAL-Q-002 inter-state IGST, round-off, expiry and revision that preserves the original version | Pass |
+| `apps/api/test/sales.test.ts` | quotations (SAL-Q) > SAL-Q-003 charges no GST for an unregistered supplier, exempt lines or LUT exports; exports use IGST and place 96 | Pass |
+| `apps/api/test/sales.test.ts` | quotations (SAL-Q) > SAL-Q-004 enforces discount eligibility on lines and document discounts | Pass |
+| `apps/api/test/sales.test.ts` | quotations (SAL-Q) > SAL-Q-005 scopes quotations by owner, role and tenant; customer links can be rotated | Pass |
+| `apps/api/test/sales.test.ts` | quotations (SAL-Q) > SAL-Q-006 renders the quotation PDF from the version snapshot | Pass |
+| `apps/api/test/sales.test.ts` | quotation preview (SAL-Q-007) > SAL-Q-007 previews totals with the same engine as saving, without creating anything | Pass |
+| `apps/api/test/sales.test.ts` | sales orders (SAL-SO) > SAL-SO-001 scenario 3: accepted quotation -> sales order with the accepted amounts, statuses and history | Pass |
+| `apps/api/test/sales.test.ts` | sales orders (SAL-SO) > SAL-SO-002 a cancelled order frees the quotation; sales orders respect settings and scope | Pass |
+| `apps/api/test/sales.test.ts` | sales reports (SAL-RPT) > SAL-RPT-001 summarises the quotation funnel, win rate, orders and top products | Pass |
+| `database/tests/sales-schema.test.ts` | sales schema (0003) > DB-SAL-001 forces row level security on every sales table | Pass |
+| `database/tests/sales-schema.test.ts` | sales schema (0003) > DB-SAL-002 seeds sales settings and the GST categories for organizations that existed before 0003 | Pass |
+| `database/tests/sales-schema.test.ts` | sales schema (0003) > DB-SAL-003 rejects overlapping effective-dated rates for one tax category | Pass |
+| `database/tests/sales-schema.test.ts` | sales schema (0003) > DB-SAL-004 keeps products tenant-scoped and refuses another tenant's tax category | Pass |
+| `database/tests/sales-schema.test.ts` | sales schema (0003) > DB-SAL-005 requires exactly one parent per document line and a reason for rejection | Pass |
+| `database/tests/sales-schema.test.ts` | sales schema (0003) > DB-SAL-006 resolves a share token to its tenant only through the definer function | Pass |
+| `apps/web/tests/sales.spec.ts` | E2E-005 scenario 2 in the browser: deal -> products -> quotation -> send -> customer accepts -> sales order | Pass |

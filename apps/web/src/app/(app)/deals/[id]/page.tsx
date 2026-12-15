@@ -25,6 +25,7 @@ import {
 import { ActivityPanel } from "@/components/crm/activity-panel";
 import { TagList, crmStyles as s, useMembers } from "@/components/crm/common";
 import { DealDialog } from "@/components/crm/forms";
+import { DealProducts } from "@/components/sales/deal-products";
 
 interface HistoryRow {
   id: string;
@@ -180,11 +181,7 @@ export default function DealPage() {
               <p style={{ fontSize: 13, whiteSpace: "pre-wrap", marginBottom: 0 }}>{d.description}</p>
             ) : null}
           </Panel>
-          <Panel title="Quotations">
-            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-              Quotations for this deal will appear here once the quotations module is enabled.
-            </p>
-          </Panel>
+          <DealProducts dealId={d.id} open={d.status === "open"} onValueChange={() => void deal.reload()} />
         </div>
       </div>
 

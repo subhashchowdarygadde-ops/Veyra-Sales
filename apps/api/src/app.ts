@@ -13,6 +13,13 @@ import {
 import type { AppConfig } from "./config/env.js";
 import { auditRoutes } from "./modules/audit/index.js";
 import {
+  PriceListService,
+  ProductService,
+  TaxService,
+  catalogueRoutes,
+  seedSalesDefaults,
+} from "./modules/catalogue/index.js";
+import {
   ActivityService,
   CompanyService,
   ContactService,
@@ -38,6 +45,14 @@ import {
   TeamService,
   organizationRoutes,
 } from "./modules/organization/index.js";
+import {
+  DealItemService,
+  QuotationService,
+  SalesOrderService,
+  SalesReportService,
+  SalesSettingsService,
+  salesRoutes,
+} from "./modules/sales/index.js";
 import { systemClock, type Clock } from "./shared/clock.js";
 import type { Db } from "./shared/db.js";
 import { AppError } from "./shared/errors.js";
@@ -198,7 +213,7 @@ export async function buildApp({
         identity,
         cookies,
         webPublicUrl: config.WEB_PUBLIC_URL,
-        organizations: new OrganizationService(db, [seedDefaultPipeline]),
+        organizations: new OrganizationService(db, [seedDefaultPipeline, seedSalesDefaults]),
         members: new MemberService(db, clock, identity, config.INVITATION_TTL_HOURS),
         roles: new RoleService(db),
         teams: new TeamService(db),
@@ -214,6 +229,19 @@ export async function buildApp({
         activities: new ActivityService(db, clock),
         exports: new ExportService(db),
         tags: new TagService(db),
+      });
+      await v1.register(catalogueRoutes, {
+        products: new ProductService(db),
+        priceLists: new PriceListService(db),
+        taxes: new TaxService(db, clock),
+      });
+      await v1.register(salesRoutes, {
+        dealItems: new DealItemService(db),
+        quotations: new QuotationService(db, clock, config.WEB_PUBLIC_URL),
+        salesOrders: new SalesOrderService(db, clock),
+        settings: new SalesSettingsService(db),
+        reports: new SalesReportService(db, clock),
+        publicRateLimit: config.AUTH_RATE_LIMIT_PER_MINUTE,
       });
       v1.get("/openapi.json", { schema: { hide: true } }, async () => app.swagger());
     },

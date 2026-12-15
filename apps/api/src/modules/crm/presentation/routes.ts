@@ -104,6 +104,7 @@ const CompanyFields = {
   payment_terms_days: z.number().int().min(0).max(365).nullish(),
   credit_limit: Money.nullish(),
   description: optText(5000),
+  price_list_id: Id.nullish(),
   owner_member_id: Id.optional(),
   tags: Tags.optional(),
 };
