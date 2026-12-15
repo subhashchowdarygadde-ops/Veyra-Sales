@@ -21,6 +21,7 @@ import {
   Select,
   Table,
 } from "@/components/ui";
+import { CurrencySelect } from "@/components/geo/fields";
 import { crmStyles as s } from "@/components/crm/common";
 
 export default function PriceListsPage() {
@@ -30,6 +31,7 @@ export default function PriceListsPage() {
   const { run, busy, error, fieldErrors } = useSubmit();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
+  const [currency, setCurrency] = useState("");
   const [editing, setEditing] = useState<PriceList | null>(null);
   const [rows, setRows] = useState<{ product_id: string; unit_price: string }[]>([]);
   const manage = can("product:write");
@@ -52,7 +54,7 @@ export default function PriceListsPage() {
         description="Customer-specific prices. Assign a list to a company on its record; its prices replace the selling price on new quotation lines."
         actions={
           manage ? (
-            <Button variant="primary" onClick={() => (setName(""), setCreating(true))}>
+            <Button variant="primary" onClick={() => (setName(""), setCurrency(""), setCreating(true))}>
               New price list
             </Button>
           ) : null
@@ -72,6 +74,7 @@ export default function PriceListsPage() {
           head={
             <tr>
               <th>Name</th>
+              <th>Currency</th>
               <th>Products</th>
               <th>Companies</th>
               <th />
@@ -83,6 +86,7 @@ export default function PriceListsPage() {
               <td>
                 <span className={s.cellMain}>{l.name}</span> {l.archived_at ? <Badge>Archived</Badge> : null}
               </td>
+              <td>{l.currency}</td>
               <td>{l.item_count}</td>
               <td>{l.company_count}</td>
               <td style={{ textAlign: "right" }}>
@@ -111,13 +115,26 @@ export default function PriceListsPage() {
         <Field label="Name" htmlFor="pl-name" error={fieldErrors.name}>
           <Input id="pl-name" value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
+        <Field
+          label="Currency"
+          htmlFor="pl-currency"
+          hint="Customers billed in this currency get these prices"
+          error={fieldErrors.currency}
+        >
+          <CurrencySelect
+            id="pl-currency"
+            value={currency}
+            onChange={setCurrency}
+            emptyLabel="Organization currency"
+          />
+        </Field>
         <Actions>
           <Button onClick={() => setCreating(false)}>Cancel</Button>
           <Button
             variant="primary"
             loading={busy}
             onClick={() =>
-              void run(() => apiPost<{ id: string }>("/price-lists", { name })).then(async (r) => {
+              void run(() => apiPost<{ id: string }>("/price-lists", { name, ...(currency ? { currency } : {}) })).then(async (r) => {
                 if (!r) return;
                 setCreating(false);
                 await lists.reload();
@@ -142,7 +159,7 @@ export default function PriceListsPage() {
             <tr>
               <th>Product</th>
               <th>Selling price</th>
-              <th>List price (₹)</th>
+              <th>List price ({editing?.currency})</th>
               <th />
             </tr>
           }
@@ -168,7 +185,7 @@ export default function PriceListsPage() {
                     ))}
                   </Select>
                 </td>
-                <td>{p ? formatMoney(p.selling_price) : "—"}</td>
+                <td>{p ? formatMoney(p.selling_price, p.currency) : "—"}</td>
                 <td>
                   <Input
                     aria-label={`Row ${i + 1} price`}

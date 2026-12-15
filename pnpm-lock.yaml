@@ -105,6 +105,12 @@ importers:
 
   apps/web:
     dependencies:
+      '@veyra-sales/country-packs':
+        specifier: workspace:*
+        version: link:../../packages/country-packs
+      '@veyra-sales/money':
+        specifier: workspace:*
+        version: link:../../packages/money
       lucide-react:
         specifier: ^1.91.0
         version: 1.91.0(@types/react@19.3.4)(react@19.3.1)

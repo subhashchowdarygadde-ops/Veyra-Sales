@@ -51,12 +51,13 @@ export default function CreditNotePage() {
     setNotice(msg);
     void cn.reload();
   };
-  // DocumentView renders any GST document; a credit note has no discount column or terms.
+  // DocumentView renders any tax document; a credit note has no discount column or terms.
   const doc = {
     ...c,
     subtotal: c.taxable_total,
-    discount_total: "0.00",
+    discount_total: "0",
     prices_include_tax: false,
+    sales_tax_rate_id: null,
     terms: null,
     notes: c.reason_note,
   };
@@ -234,6 +235,7 @@ export default function CreditNotePage() {
         path={`/credit-notes/${c.id}/apply`}
         companyId={c.company_id}
         available={c.remaining}
+        currency={c.currency}
         title={`Apply ${title}`}
       />
       <RefundDialog
@@ -242,6 +244,7 @@ export default function CreditNotePage() {
         onDone={() => done("Refund recorded.")}
         path={`/credit-notes/${c.id}/refunds`}
         available={c.remaining}
+        currency={c.currency}
       />
       <ReasonDialog
         open={modal === "void"}

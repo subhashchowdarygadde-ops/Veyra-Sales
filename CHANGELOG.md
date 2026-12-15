@@ -6,6 +6,20 @@ All notable changes to VEYRA Sales. Format: [Keep a Changelog](https://keepachan
 
 ### Added
 
+- Global foundation (ADR-0006): `packages/country-packs` with packs for India, UAE, UK, US and a generic pack (regions, postal codes, tax ID types and validation, phone formats, payment method hints, tax reporting currency); a regime-neutral tax engine (India GST unchanged, VAT, US manual sales tax by jurisdiction components, no tax); per-document currency with exchange rate where required; configurable document number patterns; late-fee terms; amount in words as an option; migration `0005_global` moving existing organizations to India / INR / GST with identical totals.
+- Global web UI: onboarding by country (currency, financial year and tax registration question from the pack), tax registrations for any country (`/settings/tax-registrations`; `/settings/gst` redirects), country and region fields only where the pack has a list, tax categories by component and US sales tax rates, currency on deals, quotations, invoices, payments and credit notes, totals per currency on the deals board, dashboard, receivables, statements and reports, locale-aware number and date formatting, and a first i18n catalogue (`apps/web/src/i18n`) for shared vocabulary (navigation, tax treatments and statuses, payment methods); the remaining screen text moves into it incrementally.
+- End-to-end tests for a UK seller (VAT in pounds), a UAE seller (US dollar invoice with AED rate) and a US seller (state and district sales tax).
+
+### Changed
+
+- `GET /pipelines/{id}/board` returns `totals` per currency instead of `total_value` and `weighted_value`; deal products round to the deal currency's minor units and return the currency.
+- `/gst-registrations` is now `/tax-registrations`; company, product and document fields use the neutral names listed in `docs/api/API_DOCUMENTATION.md`.
+
+### Fixed
+
+- The deals board added deal values in different currencies together.
+- Deal products rounded every currency to 2 decimals (wrong for JPY).
+
 - Phase 4 billing: migration `0004_billing` (billing settings, invoices, invoice customer links, credit notes, payments, payment allocations, credit applications, refunds, invoice reminders) with forced RLS, composite tenant keys, immutability triggers on issued invoices, credit notes and payments, append-only ledgers, and SECURITY DEFINER functions for the email queue and customer links.
 - Invoices: drafts entered directly or created from a sales order or an accepted quotation (copied exactly), live totals from the shared money engine, numbers allocated only at issue (`INV/26-27/00001`, per financial year or continuous, configurable prefix and first number), issue-date rules (not in the future, not before the latest issued invoice), CGST Rule 46(e) address check for unregistered customers at ₹50,000 or more [Verify], immutable once issued, void only while nothing is paid or credited, replacement drafts that link back, duplicate, PDF with logo, accent colour, payment instructions, amount in words, balance and PAID/VOID/OVERDUE stamp.
 - Payments received (bank transfer, UPI, cheque, cash, card, other) with receipt numbers, allocation across invoices, overpayments kept as customer credit, later allocation, refunds, reversal that reopens invoices, and `Idempotency-Key` on payments and refunds.

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiPatch, apiPost } from "@/lib/api";
-import { LEAD_STATUS, stateName, type Lead, type LeadStatus } from "@/lib/crm";
+import { LEAD_STATUS, countryName, regionLabel, type Lead, type LeadStatus } from "@/lib/crm";
 import { formatDate, formatDateTime, fullName } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
@@ -32,7 +32,7 @@ const NEXT_STATUSES: LeadStatus[] = ["new", "contacted", "qualified", "unqualifi
 export default function LeadPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { can } = useSession();
+  const { can, org } = useSession();
   const { nameOf } = useMembers();
   const lead = useResource<Lead>(`/leads/${id}`);
   const [editing, setEditing] = useState(false);
@@ -152,7 +152,7 @@ export default function LeadPage() {
                 ["Company", l.company_name],
                 ["Website", l.website],
                 ["Source", l.source],
-                ["Location", [l.city, stateName(l.state_code)].filter(Boolean).join(", ")],
+                ["Location", [l.city, regionLabel(l.country, l.region_code), l.country !== org?.country ? countryName(l.country) : null].filter(Boolean).join(", ")],
                 ["Owner", nameOf(l.owner_member_id)],
                 ["Next follow-up", l.next_follow_up_at ? formatDateTime(l.next_follow_up_at) : null],
                 ["Last contacted", l.last_contacted_at ? formatDateTime(l.last_contacted_at) : null],

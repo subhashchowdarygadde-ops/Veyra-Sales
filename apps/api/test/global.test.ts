@@ -339,6 +339,17 @@ describe("currencies and precision (GLB-CUR)", () => {
     // Receivables never add yen to rupees.
     const summary = body(await o.client.get(`/companies/${jp.id}/billing-summary`)).data;
     expect(summary.currencies.map((c: any) => [c.currency, c.invoiced])).toEqual([["JPY", "999"]]);
+
+    // A yen deal's product lines round to whole yen: 3 × 333.5 less 10% = 900.45 → 900.
+    const deal = body(
+      await o.client.post("/deals", { name: "Sakura samples", company_id: jp.id, currency: "JPY" }),
+    ).data;
+    const items = await o.client.put(`/deals/${deal.id}/items`, {
+      items: [{ name: "Spice samples", quantity: "3", unit_price: "333.5", discount_percent: "10" }],
+    });
+    expectStatus(items, 200);
+    expect(body(items).data).toMatchObject({ value: "900", currency: "JPY" });
+    expect(body(items).data.items[0].amount).toBe("900");
   });
 
   it("GLB-CUR-002 Kuwaiti dinars keep three decimals; org currency is fixed once documents exist", async () => {

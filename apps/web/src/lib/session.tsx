@@ -2,7 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { getCountryPack, type CountryPack } from "@veyra-sales/country-packs";
 import { ApiError, apiGet, apiPost } from "./api";
+import { setFormatLocale } from "./format";
 
 export interface Me {
   user: { id: string; email: string; name: string };
@@ -11,9 +13,29 @@ export interface Me {
 }
 export type Permissions = Record<string, "own" | "team" | "all" | null>;
 
+/** The active organization's country settings (GET /organization). */
+export interface Organization {
+  id: string;
+  slug: string;
+  legal_name: string;
+  display_name: string;
+  country: string;
+  timezone: string;
+  locale: string;
+  default_currency: string;
+  fy_start_month: number;
+  tax_regime: "in_gst" | "vat" | "us_sales_tax" | "none";
+  data_region: string;
+  status: string;
+}
+
 interface SessionValue {
   me: Me;
   permissions: Permissions;
+  /** Null only on pages that allow no organization (onboarding). */
+  org: Organization | null;
+  /** Country pack of the organization: tax labels, address format, numbering, invoice rules. */
+  pack: CountryPack;
   can(permission: string): boolean;
   refresh(): Promise<void>;
   switchOrganization(id: string): Promise<void>;
@@ -34,7 +56,7 @@ export function SessionProvider({
   requireOrganization?: boolean;
 }) {
   const router = useRouter();
-  const [state, setState] = useState<{ me: Me; permissions: Permissions } | null>(null);
+  const [state, setState] = useState<{ me: Me; permissions: Permissions; org: Organization | null } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -45,11 +67,15 @@ export function SessionProvider({
           router.replace("/onboarding");
           return;
         }
-        setState({ me, permissions: {} });
+        setState({ me, permissions: {}, org: null });
         return;
       }
-      const permissions = await apiGet<Permissions>("/me/permissions");
-      setState({ me, permissions });
+      const [permissions, org] = await Promise.all([
+        apiGet<Permissions>("/me/permissions"),
+        apiGet<Organization>("/organization"),
+      ]);
+      setFormatLocale(org.locale, org.timezone);
+      setState({ me, permissions, org });
     } catch (e) {
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) router.replace("/login");
       else
@@ -76,6 +102,7 @@ export function SessionProvider({
 
   const value: SessionValue = {
     ...state,
+    pack: getCountryPack(state.org?.country ?? "IN"),
     can: (p) => p in state.permissions,
     refresh: load,
     async switchOrganization(id) {

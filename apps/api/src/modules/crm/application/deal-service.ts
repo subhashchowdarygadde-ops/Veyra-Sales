@@ -286,13 +286,21 @@ export class DealService {
       }
       const { rows: stages } = await tx.query(
         `SELECT s.id, s.name, s.kind, s.position, s.probability::text AS probability,
-                count(d.id)::int AS deal_count,
-                coalesce(sum(d.value), 0)::text AS total_value,
-                round(coalesce(sum(d.value * s.probability / 100), 0), 2)::text AS weighted_value
+                count(d.id)::int AS deal_count
            FROM pipeline_stages s
            LEFT JOIN deals d ON d.stage_id = s.id AND d.archived_at IS NULL AND ${filter.join(" AND ")}
           WHERE s.pipeline_id = $1 AND s.archived_at IS NULL
           GROUP BY s.id ORDER BY s.position`,
+        params,
+      );
+      // Values are totalled per currency and never added across currencies. The weighted value is
+      // rounded to the currency's minor units.
+      const { rows: totals } = await tx.query(
+        `SELECT d.stage_id, d.currency, sum(d.value)::text AS value,
+                round(sum(d.value * s.probability / 100), app_currency_minor_units(d.currency))::text AS weighted_value
+           FROM deals d JOIN pipeline_stages s ON s.id = d.stage_id
+          WHERE d.pipeline_id = $1 AND d.archived_at IS NULL AND ${filter.join(" AND ")}
+          GROUP BY d.stage_id, d.currency ORDER BY d.currency`,
         params,
       );
       params.push(opts.per_stage);
@@ -308,6 +316,9 @@ export class DealService {
         pipeline: pipelines[0],
         stages: stages.map((s) => ({
           ...s,
+          totals: totals
+            .filter((t) => t.stage_id === s.id)
+            .map((t) => ({ currency: t.currency, value: t.value, weighted_value: t.weighted_value })),
           deals: deals.filter((d) => d.stage_id === s.id).map(({ rn: _rn, ...d }) => d),
         })),
       };

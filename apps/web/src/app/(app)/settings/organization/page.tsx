@@ -2,6 +2,9 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { apiPatch } from "@/lib/api";
+import { en } from "@/i18n/en";
+import { getCountryPack } from "@veyra-sales/country-packs";
+import { CountrySelect, CurrencySelect } from "@/components/geo/fields";
 import { useSession } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
 import { useSubmit } from "@/lib/use-submit";
@@ -24,9 +27,16 @@ interface Org {
   display_name: string;
   country: string;
   timezone: string;
+  locale: string;
   default_currency: string;
   fy_start_month: number;
+  tax_regime: "in_gst" | "vat" | "us_sales_tax" | "none";
 }
+
+const MONTHS = Array.from({ length: 12 }, (_, i) =>
+  new Intl.DateTimeFormat("en", { month: "long" }).format(new Date(2026, i, 1)),
+);
+const REGIME_LABEL: Record<Org["tax_regime"], string> = en.regime;
 
 export default function OrganizationSettingsPage() {
   const { can, refresh } = useSession();
@@ -42,7 +52,16 @@ export default function OrganizationSettingsPage() {
     e.preventDefault();
     if (!form) return;
     setSaved(false);
-    const { slug: _slug, ...patch } = form;
+    const patch = {
+      legal_name: form.legal_name,
+      display_name: form.display_name,
+      country: form.country,
+      timezone: form.timezone,
+      locale: form.locale,
+      default_currency: form.default_currency,
+      fy_start_month: form.fy_start_month,
+      tax_regime: form.tax_regime,
+    };
     const ok = await run(() => apiPatch<Org>("/organization", patch));
     if (ok) {
       setSaved(true);
@@ -98,29 +117,68 @@ export default function OrganizationSettingsPage() {
                 onChange={set("fy_start_month")}
                 disabled={!editable}
               >
-                <option value={4}>April</option>
-                <option value={1}>January</option>
+                {MONTHS.map((m, i) => (
+                  <option key={m} value={i + 1}>
+                    {m}
+                  </option>
+                ))}
               </Select>
             </Field>
           </Row>
           <Row>
-            <Field label="Country" htmlFor="country" hint="ISO code, e.g. IN." error={fieldErrors.country}>
-              <Input
+            <Field
+              label="Country"
+              htmlFor="country"
+              hint="Sets tax rules, address format and numbering. Cannot change once documents exist."
+              error={fieldErrors.country}
+            >
+              <CountrySelect
                 id="country"
                 value={form.country}
-                onChange={set("country")}
+                onChange={(c) => {
+                  const p = getCountryPack(c);
+                  setForm({ ...form, country: c, tax_regime: p.taxRegimes[0] ?? "none", locale: p.locale });
+                }}
                 disabled={!editable}
-                maxLength={2}
               />
             </Field>
-            <Field label="Default currency" htmlFor="currency" error={fieldErrors.default_currency}>
-              <Input
+            <Field
+              label="Base currency"
+              htmlFor="currency"
+              hint="Used for reports; each document can be in another currency"
+              error={fieldErrors.default_currency}
+            >
+              <CurrencySelect
                 id="currency"
                 value={form.default_currency}
-                onChange={set("default_currency")}
+                onChange={(c) => setForm({ ...form, default_currency: c })}
                 disabled={!editable}
-                maxLength={3}
               />
+            </Field>
+          </Row>
+          <Row>
+            <Field label="Tax" htmlFor="regime" error={fieldErrors.tax_regime}>
+              <Select id="regime" value={form.tax_regime} onChange={set("tax_regime")} disabled={!editable}>
+                {[...new Set([...getCountryPack(form.country).taxRegimes, "none" as const])].map((r) => (
+                  <option key={r} value={r}>
+                    {REGIME_LABEL[r]}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field
+              label="Number and date format"
+              htmlFor="locale"
+              hint={`Example: ${new Intl.NumberFormat(form.locale || "en", { minimumFractionDigits: 2 }).format(1234567.5)} · ${new Intl.DateTimeFormat(form.locale || "en", { dateStyle: "medium" }).format(new Date(2026, 11, 15))}`}
+              error={fieldErrors.locale}
+            >
+              <Select id="locale" value={form.locale} onChange={set("locale")} disabled={!editable}>
+                {[...new Set([form.locale, "en-IN", "en-GB", "en-US", "en-AE", "en"])].map((l) => (
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
+                ))}
+              </Select>
             </Field>
           </Row>
           {editable ? (

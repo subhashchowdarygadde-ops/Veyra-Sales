@@ -1,4 +1,6 @@
+import { COUNTRIES, regionName } from "@veyra-sales/country-packs";
 import type { Tone } from "@/components/ui";
+import { t } from "@/i18n";
 
 /** CRM record shapes as returned by the API (docs/api/API_DOCUMENTATION.md, CRM section). */
 export interface Lead {
@@ -16,7 +18,8 @@ export interface Lead {
   status: LeadStatus;
   industry: string | null;
   company_size: string | null;
-  state_code: string | null;
+  country: string | null;
+  region_code: string | null;
   city: string | null;
   description: string | null;
   score: number;
@@ -42,11 +45,17 @@ export interface Company {
   domain: string | null;
   industry: string | null;
   company_size: string | null;
-  gst_treatment: GstTreatment;
-  gstin: string | null;
-  pan: string | null;
+  tax_status: TaxStatus;
+  /** India GST only: composition dealer or SEZ unit. */
+  tax_detail: "composition" | "sez" | null;
+  tax_id_type: string | null;
+  tax_id: string | null;
+  other_tax_ids: { type: string; value: string }[];
+  tax_exempt: boolean;
+  /** Billing currency for this customer; null means the organization's. */
+  default_currency: string | null;
   country: string;
-  state_code: string | null;
+  region_code: string | null;
   account_type: "prospect" | "customer" | "partner" | "other";
   status: "active" | "inactive";
   payment_terms_days: number | null;
@@ -61,7 +70,7 @@ export interface Company {
   tags: string[];
   addresses?: Address[];
 }
-export type GstTreatment = "registered" | "unregistered" | "composition" | "sez" | "overseas" | "consumer";
+export type TaxStatus = "registered" | "unregistered" | "consumer";
 
 export interface Address {
   id: string;
@@ -69,7 +78,8 @@ export interface Address {
   line1: string;
   line2: string | null;
   city: string;
-  state_code: string | null;
+  region_code: string | null;
+  region_name: string | null;
   postal_code: string | null;
   country: string;
   is_default: boolean;
@@ -180,14 +190,9 @@ export const DEAL_STATUS: Record<Deal["status"], { label: string; tone: Tone }> 
   lost: { label: "Lost", tone: "danger" },
 };
 
-export const GST_TREATMENTS: { value: GstTreatment; label: string }[] = [
-  { value: "registered", label: "Registered business (GSTIN)" },
-  { value: "unregistered", label: "Unregistered business" },
-  { value: "composition", label: "Composition dealer" },
-  { value: "sez", label: "SEZ unit or developer" },
-  { value: "consumer", label: "Consumer (B2C)" },
-  { value: "overseas", label: "Overseas (export)" },
-];
+export const TAX_STATUSES: { value: TaxStatus; label: string }[] = (
+  ["registered", "unregistered", "consumer"] as const
+).map((value) => ({ value, label: t(`taxStatus.${value}`) }));
 
 export const COMPANY_SIZES = ["1-10", "11-50", "51-200", "201-500", "501-1000", "1000+"];
 
@@ -199,47 +204,15 @@ export const ACTIVITY_TYPES: { value: Activity["type"]; label: string }[] = [
   { value: "note", label: "Note" },
 ];
 
-/** GST state codes (CBIC list), same data as packages/money GST_STATES. */
-export const STATES: [string, string][] = [
-  ["01", "Jammu and Kashmir"],
-  ["02", "Himachal Pradesh"],
-  ["03", "Punjab"],
-  ["04", "Chandigarh"],
-  ["05", "Uttarakhand"],
-  ["06", "Haryana"],
-  ["07", "Delhi"],
-  ["08", "Rajasthan"],
-  ["09", "Uttar Pradesh"],
-  ["10", "Bihar"],
-  ["11", "Sikkim"],
-  ["12", "Arunachal Pradesh"],
-  ["13", "Nagaland"],
-  ["14", "Manipur"],
-  ["15", "Mizoram"],
-  ["16", "Tripura"],
-  ["17", "Meghalaya"],
-  ["18", "Assam"],
-  ["19", "West Bengal"],
-  ["20", "Jharkhand"],
-  ["21", "Odisha"],
-  ["22", "Chhattisgarh"],
-  ["23", "Madhya Pradesh"],
-  ["24", "Gujarat"],
-  ["26", "Dadra and Nagar Haveli and Daman and Diu"],
-  ["27", "Maharashtra"],
-  ["29", "Karnataka"],
-  ["30", "Goa"],
-  ["31", "Lakshadweep"],
-  ["32", "Kerala"],
-  ["33", "Tamil Nadu"],
-  ["34", "Puducherry"],
-  ["35", "Andaman and Nicobar Islands"],
-  ["36", "Telangana"],
-  ["37", "Andhra Pradesh"],
-  ["38", "Ladakh"],
-];
-export const stateName = (code: string | null | undefined) =>
-  STATES.find(([c]) => c === code)?.[1] ?? code ?? null;
+/** Region name from the country pack (state, emirate, county); falls back to the code. */
+export function regionLabel(country: string | null | undefined, code: string | null | undefined): string | null {
+  if (!code) return null;
+  return regionName(country ?? "IN", code) ?? code;
+}
+
+/** Country name from its ISO code. */
+export const countryName = (code: string | null | undefined) =>
+  code ? (COUNTRIES.find((c) => c.code === code)?.name ?? code) : null;
 
 /** For create: leave out empty fields entirely. */
 export function dropEmpty<T extends Record<string, unknown>>(form: T): Partial<T> {

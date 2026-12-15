@@ -31,7 +31,7 @@ export default function InvoicesPage() {
     <>
       <PageHeader
         title="Invoices"
-        description="GST tax invoices. A number is given when an invoice is issued; issued invoices cannot be edited."
+        description="Tax invoices. A number is given when an invoice is issued; issued invoices cannot be edited."
         actions={
           can("invoice:write") ? (
             <ButtonLink variant="primary" href="/invoices/new">

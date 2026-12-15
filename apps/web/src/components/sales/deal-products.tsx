@@ -34,7 +34,7 @@ export function DealProducts({
   onValueChange: () => void;
 }) {
   const { can } = useSession();
-  const items = useResource<{ items: DealItem[]; value: string }>(`/deals/${dealId}/items`);
+  const items = useResource<{ items: DealItem[]; value: string; currency: string }>(`/deals/${dealId}/items`);
   const quotes = useResource<Quotation[]>(`/quotations?deal_id=${dealId}&limit=20`);
   const products = useResource<Product[]>(can("product:read") ? "/products?active=true&limit=100" : null);
   const [editing, setEditing] = useState(false);
@@ -194,16 +194,16 @@ export function DealProducts({
                 <span>
                   {i.name}
                   <span className="muted" style={{ display: "block", fontSize: 12 }}>
-                    {formatQty(i.quantity)} × {formatMoney(i.unit_price)}
+                    {formatQty(i.quantity)} × {formatMoney(i.unit_price, items.data!.currency)}
                     {i.discount_percent !== "0.0000" ? ` less ${trim(i.discount_percent)}%` : ""}
                   </span>
                 </span>
-                <span>{formatMoney(i.amount)}</span>
+                <span>{formatMoney(i.amount, items.data!.currency)}</span>
               </li>
             ))}
             <li>
               <strong>Deal value (before tax)</strong>
-              <strong>{formatMoney(items.data.value)}</strong>
+              <strong>{formatMoney(items.data.value, items.data.currency)}</strong>
             </li>
           </ul>
         ) : (

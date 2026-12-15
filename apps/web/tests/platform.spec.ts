@@ -19,21 +19,25 @@ test("E2E-001 owner onboards, adds a GSTIN, invites a rep; the rep sees a restri
   await signUp(page, "Priya Shah", `priya.${stamp}@example.test`);
   await expect(page.getByRole("heading", { name: "Set up your organization" })).toBeVisible();
   await page.getByLabel("Business name").fill("Shah Consulting");
+  // India: currency and financial year follow the country.
+  await page.getByLabel("Country").selectOption("IN");
+  await expect(page.getByLabel("Currency")).toHaveValue("INR");
+  await expect(page.getByLabel("Financial year starts")).toHaveValue("4");
   await page.getByRole("button", { name: "Create organization" }).click();
   await expect(page.getByRole("heading", { name: /Good to see you, Priya/ })).toBeVisible();
   await expect(page.getByRole("link", { name: "Add your GST registration" })).toBeVisible();
 
   // GST registration: invalid checksum is rejected inline, then a valid one is saved
-  await page.getByRole("link", { name: "GST registrations" }).click();
+  await page.getByRole("link", { name: "Tax registrations" }).click();
   await page.getByRole("button", { name: "Add GSTIN" }).first().click();
-  const dialog = page.getByRole("dialog", { name: "Add GST registration" });
+  const dialog = page.getByRole("dialog", { name: "Add GSTIN" });
   await dialog.getByLabel("GSTIN").fill("27AAPFU0939F1ZA");
   await dialog.getByLabel("Legal name (as registered)").fill("Shah Consulting LLP");
   await dialog.getByLabel("Address", { exact: true }).fill("12 FC Road");
   await dialog.getByLabel("City").fill("Pune");
   await dialog.getByLabel("PIN code").fill("411004");
   await dialog.getByRole("button", { name: "Add registration" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("GSTIN failed checksum validation");
+  await expect(dialog.getByRole("alert")).toContainText("Check the GSTIN: format and check digit");
   await dialog.getByLabel("GSTIN").fill("27AAPFU0939F1ZV");
   await dialog.getByRole("button", { name: "Add registration" }).click();
   await expect(page.getByRole("cell", { name: "27AAPFU0939F1ZV" })).toBeVisible();
@@ -72,7 +76,7 @@ test("E2E-001 owner onboards, adds a GSTIN, invites a rep; the rep sees a restri
   // Owner sees the history in the audit log
   await page.getByRole("link", { name: "Audit log" }).click();
   await expect(page.getByRole("cell", { name: "member.joined" })).toBeVisible();
-  await expect(page.getByRole("cell", { name: "gst_registration.created" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "tax_registration.created" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "organization.created" })).toBeVisible();
 });
 

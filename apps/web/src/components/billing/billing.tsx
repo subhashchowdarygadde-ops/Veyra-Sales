@@ -6,11 +6,11 @@ import { apiGet, apiPost, apiPostOnce, newIdempotencyKey } from "@/lib/api";
 import {
   CREDIT_REASONS,
   INVOICE_STATUS,
-  MONEY,
-  PAYMENT_METHODS,
-  fromPaise,
+  fromMinor,
+  moneyPattern,
+  paymentMethodsFor,
   todayIso,
-  toPaise,
+  toMinor,
   type CreditNoteDetail,
   type CreditReason,
   type CreditableLine,
@@ -20,7 +20,9 @@ import {
   type PaymentMethod,
 } from "@/lib/billing";
 import { formatDate, formatMoney } from "@/lib/format";
+import { useSession } from "@/lib/session";
 import { useSubmit } from "@/lib/use-submit";
+import { CurrencySelect } from "@/components/geo/fields";
 import { Actions, Alert, Badge, Button, Dialog, Field, Input, Select, Textarea } from "@/components/ui";
 import { RecordPicker, crmStyles as s } from "@/components/crm/common";
 import ss from "@/components/sales/sales.module.css";
@@ -31,7 +33,7 @@ export function InvoiceStatusBadge({ status }: { status: InvoiceEffectiveStatus 
 }
 
 /** Money cell aligned for tables. */
-export function Amount({ value, currency = "INR" }: { value: string | null | undefined; currency?: string }) {
+export function Amount({ value, currency }: { value: string | null | undefined; currency: string }) {
   return (
     <span style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
       {formatMoney(value, currency)}
@@ -60,8 +62,14 @@ export function RecordPaymentDialog({
   company?: { id: string; label: string } | null;
   invoiceId?: string;
 }) {
+  const { org, pack } = useSession();
   const [company, setCompany] = useState<{ id: string; label: string } | null>(fixedCompany ?? null);
-  const [openInvoices, setOpenInvoices] = useState<Invoice[]>([]);
+  const [allOpen, setOpenInvoices] = useState<Invoice[]>([]);
+  // A payment is in one currency and settles invoices in that currency only.
+  const [currency, setCurrency] = useState("");
+  const cur = currency || org?.default_currency || "INR";
+  const money = moneyPattern(cur);
+  const openInvoices = allOpen.filter((i) => i.currency === cur);
   const [f, setF] = useState({
     payment_date: todayIso(),
     amount: "",
@@ -79,6 +87,7 @@ export function RecordPaymentDialog({
     setCompany(fixedCompany ?? null);
     setF({ payment_date: todayIso(), amount: "", method: "bank_transfer", reference: "", notes: "" });
     setAlloc({});
+    setCurrency("");
   }, [open]);
 
   useEffect(() => {
@@ -92,6 +101,8 @@ export function RecordPaymentDialog({
         );
         setOpenInvoices(sorted);
         const target = invoiceId ? sorted.find((i) => i.id === invoiceId) : undefined;
+        const currencies = [...new Set(sorted.map((i) => i.currency))];
+        setCurrency(target?.currency ?? (currencies.length === 1 ? currencies[0]! : ""));
         if (target) {
           setF((x) => ({ ...x, amount: target.balance_due }));
           setAlloc({ [target.id]: target.balance_due });
@@ -100,26 +111,26 @@ export function RecordPaymentDialog({
       .catch(() => setOpenInvoices([]));
   }, [open, company, invoiceId]);
 
-  const amountOk = MONEY.test(f.amount.trim());
+  const amountOk = money.test(f.amount.trim());
   const allocated = useMemo(
     () =>
       Object.values(alloc)
-        .filter((v) => MONEY.test(v.trim()))
-        .reduce((a, v) => a + toPaise(v), 0n),
+        .filter((v) => money.test(v.trim()))
+        .reduce((a, v) => a + toMinor(v, cur), 0n),
     [alloc],
   );
-  const remaining = amountOk ? toPaise(f.amount) - allocated : null;
+  const remaining = amountOk ? toMinor(f.amount, cur) - allocated : null;
 
   /** Fill allocations oldest due date first, up to the amount received. */
   function autoAllocate() {
     if (!amountOk) return;
-    let left = toPaise(f.amount);
+    let left = toMinor(f.amount, cur);
     const next: Record<string, string> = {};
     for (const inv of openInvoices) {
       if (left <= 0n) break;
-      const bal = toPaise(inv.balance_due);
+      const bal = toMinor(inv.balance_due, cur);
       const take = bal < left ? bal : left;
-      next[inv.id] = fromPaise(take);
+      next[inv.id] = fromMinor(take, cur);
       left -= take;
     }
     setAlloc(next);
@@ -128,7 +139,7 @@ export function RecordPaymentDialog({
   async function save() {
     if (!company) return;
     const allocations = Object.entries(alloc)
-      .filter(([, v]) => MONEY.test(v.trim()) && toPaise(v) > 0n)
+      .filter(([, v]) => money.test(v.trim()) && toMinor(v, cur) > 0n)
       .map(([invoice_id, amount]) => ({ invoice_id, amount: amount.trim() }));
     const p = await run(() =>
       apiPostOnce<PaymentDetail>(
@@ -137,6 +148,7 @@ export function RecordPaymentDialog({
           company_id: company.id,
           payment_date: f.payment_date || undefined,
           amount: f.amount.trim(),
+          currency: cur,
           method: f.method,
           reference: f.reference.trim() || null,
           notes: f.notes.trim() || null,
@@ -169,7 +181,17 @@ export function RecordPaymentDialog({
             />
           )}
         </Field>
-        <Field label="Amount received (₹)" htmlFor="pay-amount" error={fieldErrors.amount}>
+        <Field label="Currency" htmlFor="pay-currency" error={fieldErrors.currency}>
+          <CurrencySelect
+            id="pay-currency"
+            value={cur}
+            onChange={(v) => {
+              setCurrency(v);
+              setAlloc({});
+            }}
+          />
+        </Field>
+        <Field label={`Amount received (${cur})`} htmlFor="pay-amount" error={fieldErrors.amount}>
           <Input
             id="pay-amount"
             inputMode="decimal"
@@ -192,7 +214,7 @@ export function RecordPaymentDialog({
             value={f.method}
             onChange={(e) => setF({ ...f, method: e.target.value as PaymentMethod })}
           >
-            {PAYMENT_METHODS.map((m) => (
+            {paymentMethodsFor(pack).map((m) => (
               <option key={m.value} value={m.value}>
                 {m.label}
               </option>
@@ -240,7 +262,7 @@ export function RecordPaymentDialog({
                   <th>Due</th>
                   <th className={ss.num}>Balance</th>
                   <th className={ss.num} style={{ width: 150 }}>
-                    Apply (₹)
+                    Apply ({cur})
                   </th>
                 </tr>
               </thead>
@@ -256,7 +278,7 @@ export function RecordPaymentDialog({
                       ) : null}
                     </td>
                     <td>{formatDate(inv.due_date)}</td>
-                    <td className={ss.num}>{formatMoney(inv.balance_due)}</td>
+                    <td className={ss.num}>{formatMoney(inv.balance_due, cur)}</td>
                     <td>
                       <Input
                         aria-label={`Apply to ${inv.number}`}
@@ -280,10 +302,10 @@ export function RecordPaymentDialog({
             <p style={{ fontSize: 13, marginTop: 8 }} data-testid="payment-remaining">
               {remaining < 0n ? (
                 <span style={{ color: "var(--danger, #b42318)" }}>
-                  Allocations are {formatMoney(fromPaise(-remaining))} more than the amount received.
+                  Allocations are {formatMoney(fromMinor(-remaining, cur), cur)} more than the amount received.
                 </span>
               ) : remaining > 0n ? (
-                <>{formatMoney(fromPaise(remaining))} will be kept as customer credit.</>
+                <>{formatMoney(fromMinor(remaining, cur), cur)} will be kept as customer credit.</>
               ) : (
                 <>The whole amount is allocated.</>
               )}
@@ -347,7 +369,9 @@ export function CreditNoteDialog({
       .catch(() => setLines([]));
   }, [open, invoice.id]);
 
-  const chosen = Object.entries(amounts).filter(([, v]) => MONEY.test(v.trim()) && toPaise(v) > 0n);
+  const cur = lines[0]?.currency ?? "INR";
+  const money = moneyPattern(cur);
+  const chosen = Object.entries(amounts).filter(([, v]) => money.test(v.trim()) && toMinor(v, cur) > 0n);
 
   async function save(all: boolean) {
     const cn = await run(() =>
@@ -369,7 +393,7 @@ export function CreditNoteDialog({
     <Dialog open={open} title={`Credit note against ${invoice.number ?? "invoice"}`} onClose={onClose} wide>
       {error ? <Alert>{error}</Alert> : null}
       <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
-        Enter the taxable value to credit on each line. GST is reversed at the invoice&apos;s rates. The
+        Enter the taxable value to credit on each line. Tax is reversed at the invoice&apos;s rates. The
         credit note is saved as a draft so you can check it before issuing.
       </p>
       <div className={ss.builderGrid}>
@@ -395,7 +419,7 @@ export function CreditNoteDialog({
             <th className={ss.num}>Already credited</th>
             <th className={ss.num}>Can credit</th>
             <th className={ss.num} style={{ width: 150 }}>
-              Credit (₹, before tax)
+              Credit ({cur}, before tax)
             </th>
           </tr>
         </thead>
@@ -404,16 +428,16 @@ export function CreditNoteDialog({
             <tr key={l.invoice_item_id}>
               <td>{l.position}</td>
               <td>{l.name}</td>
-              <td className={ss.num}>{formatMoney(l.taxable)}</td>
-              <td className={ss.num}>{formatMoney(l.credited)}</td>
-              <td className={ss.num}>{formatMoney(l.creditable)}</td>
+              <td className={ss.num}>{formatMoney(l.taxable, cur)}</td>
+              <td className={ss.num}>{formatMoney(l.credited, cur)}</td>
+              <td className={ss.num}>{formatMoney(l.creditable, cur)}</td>
               <td>
                 <Input
                   aria-label={`Credit line ${l.position}`}
                   inputMode="decimal"
                   placeholder="0.00"
                   value={amounts[l.invoice_item_id] ?? ""}
-                  disabled={toPaise(l.creditable) === 0n}
+                  disabled={toMinor(l.creditable, cur) === 0n}
                   onChange={(e) => setAmounts({ ...amounts, [l.invoice_item_id]: e.target.value })}
                   invalid={Boolean(fieldErrors[`lines.${i}.amount`])}
                 />
@@ -506,6 +530,7 @@ export function AllocateDialog({
   path,
   companyId,
   available,
+  currency: cur,
   title,
 }: {
   open: boolean;
@@ -514,9 +539,13 @@ export function AllocateDialog({
   path: string;
   companyId: string;
   available: string;
+  /** Credit can only settle invoices in its own currency. */
+  currency: string;
   title: string;
 }) {
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const money = moneyPattern(cur);
+  const [allInvoices, setInvoices] = useState<Invoice[]>([]);
+  const invoices = allInvoices.filter((i) => i.currency === cur);
   const [alloc, setAlloc] = useState<Record<string, string>>({});
   const { run, busy, error } = useSubmit();
   useEffect(() => {
@@ -526,13 +555,13 @@ export function AllocateDialog({
       .then((rows) => setInvoices([...rows].sort((a, b) => a.due_date.localeCompare(b.due_date))))
       .catch(() => setInvoices([]));
   }, [open, companyId]);
-  const chosen = Object.entries(alloc).filter(([, v]) => MONEY.test(v.trim()) && toPaise(v) > 0n);
-  const left = toPaise(available) - chosen.reduce((a, [, v]) => a + toPaise(v), 0n);
+  const chosen = Object.entries(alloc).filter(([, v]) => money.test(v.trim()) && toMinor(v, cur) > 0n);
+  const left = toMinor(available, cur) - chosen.reduce((a, [, v]) => a + toMinor(v, cur), 0n);
   return (
     <Dialog open={open} title={title} onClose={onClose} wide>
       {error ? <Alert>{error}</Alert> : null}
       <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
-        Available to apply: {formatMoney(available)}.
+        Available to apply: {formatMoney(available, cur)}.
       </p>
       {invoices.length ? (
         <table className={ss.items} aria-label="Open invoices">
@@ -542,7 +571,7 @@ export function AllocateDialog({
               <th>Due</th>
               <th className={ss.num}>Balance</th>
               <th className={ss.num} style={{ width: 150 }}>
-                Apply (₹)
+                Apply ({cur})
               </th>
             </tr>
           </thead>
@@ -551,7 +580,7 @@ export function AllocateDialog({
               <tr key={inv.id}>
                 <td>{inv.number}</td>
                 <td>{formatDate(inv.due_date)}</td>
-                <td className={ss.num}>{formatMoney(inv.balance_due)}</td>
+                <td className={ss.num}>{formatMoney(inv.balance_due, cur)}</td>
                 <td>
                   <Input
                     aria-label={`Apply to ${inv.number}`}
@@ -570,7 +599,7 @@ export function AllocateDialog({
           This customer has no open invoices.
         </p>
       )}
-      {left < 0n ? <Alert>That is {formatMoney(fromPaise(-left))} more than is available.</Alert> : null}
+      {left < 0n ? <Alert>That is {formatMoney(fromMinor(-left, cur), cur)} more than is available.</Alert> : null}
       <Actions>
         <Button onClick={onClose}>Close</Button>
         <Button
@@ -599,13 +628,17 @@ export function RefundDialog({
   onDone,
   path,
   available,
+  currency: cur,
 }: {
   open: boolean;
   onClose: () => void;
   onDone: () => void;
   path: string;
   available: string;
+  currency: string;
 }) {
+  const { pack } = useSession();
+  const money = moneyPattern(cur);
   const [f, setF] = useState({
     amount: "",
     refund_date: todayIso(),
@@ -624,10 +657,10 @@ export function RefundDialog({
     <Dialog open={open} title="Record refund" onClose={onClose}>
       {error ? <Alert>{error}</Alert> : null}
       <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
-        Record money you have already paid back to the customer. Up to {formatMoney(available)} can be
+        Record money you have already paid back to the customer. Up to {formatMoney(available, cur)} can be
         refunded. No money is moved by VEYRA Sales.
       </p>
-      <Field label="Amount (₹)" htmlFor="ref-amount" error={fieldErrors.amount}>
+      <Field label={`Amount (${cur})`} htmlFor="ref-amount" error={fieldErrors.amount}>
         <Input
           id="ref-amount"
           inputMode="decimal"
@@ -649,7 +682,7 @@ export function RefundDialog({
           value={f.method}
           onChange={(e) => setF({ ...f, method: e.target.value as PaymentMethod })}
         >
-          {PAYMENT_METHODS.map((m) => (
+          {paymentMethodsFor(pack).map((m) => (
             <option key={m.value} value={m.value}>
               {m.label}
             </option>
@@ -667,7 +700,7 @@ export function RefundDialog({
         <Button
           variant="primary"
           loading={busy}
-          disabled={!MONEY.test(f.amount.trim()) || !f.reason.trim()}
+          disabled={!money.test(f.amount.trim()) || !f.reason.trim()}
           onClick={() =>
             void run(() =>
               apiPostOnce(

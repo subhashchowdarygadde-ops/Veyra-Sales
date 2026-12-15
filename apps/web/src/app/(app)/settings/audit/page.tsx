@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { formatTimestamp } from "@/lib/format";
 import { ApiError } from "@/lib/api";
 import { Alert, Button, EmptyState, Loading, PageHeader, Table } from "@/components/ui";
 
@@ -68,7 +69,7 @@ export default function AuditPage() {
           {entries.map((e) => (
             <tr key={e.id}>
               <td className="muted" style={{ whiteSpace: "nowrap" }}>
-                {new Date(e.occurred_at).toLocaleString("en-IN")}
+                {formatTimestamp(e.occurred_at)}
               </td>
               <td style={{ fontFamily: "var(--font-mono)", fontSize: 12 }}>{e.action}</td>
               <td>{e.entity_type}</td>

@@ -23,7 +23,11 @@ export interface DealItemInput {
 }
 
 const COLUMNS = `di.id, di.position, di.product_id, p.sku, di.name, di.description, di.quantity::text, di.unit_price::text,
-  di.discount_percent::text, round(di.quantity * di.unit_price * (100 - di.discount_percent) / 100, 2)::text AS amount`;
+  di.discount_percent::text,
+  round(di.quantity * di.unit_price * (100 - di.discount_percent) / 100, app_currency_minor_units(d.currency))::text AS amount`;
+/** Lines of a deal; amounts are rounded to the deal currency's minor units. */
+const LIST = `SELECT ${COLUMNS} FROM deal_items di JOIN deals d ON d.id = di.deal_id
+  LEFT JOIN products p ON p.id = di.product_id WHERE di.deal_id = $1 ORDER BY di.position`;
 
 export class DealItemService {
   constructor(private readonly db: Db) {}
@@ -35,10 +39,10 @@ export class DealItemService {
       const deal = await loadDeal(tx, dealId);
       assertReadable(owners, deal.owner_member_id, "Deal");
       const { rows } = await tx.query(
-        `SELECT ${COLUMNS} FROM deal_items di LEFT JOIN products p ON p.id = di.product_id WHERE di.deal_id = $1 ORDER BY di.position`,
+        LIST,
         [dealId],
       );
-      return { items: rows, value: deal.value };
+      return { items: rows, value: deal.value, currency: deal.currency };
     });
   }
 
@@ -122,9 +126,9 @@ export class DealItemService {
           ],
         );
       const { rows: total } = await tx.query<{ value: string }>(
-        `SELECT coalesce(sum(round(quantity * unit_price * (100 - discount_percent) / 100, 2)), 0)::numeric(18,2)::text AS value
+        `SELECT coalesce(sum(round(quantity * unit_price * (100 - discount_percent) / 100, app_currency_minor_units($2))), 0)::text AS value
            FROM deal_items WHERE deal_id = $1`,
-        [dealId],
+        [dealId, deal.currency],
       );
       const value = resolved.length ? total[0]!.value : deal.value;
       if (value !== deal.value)
@@ -140,10 +144,10 @@ export class DealItemService {
         changes: { items: resolved.length, value: { from: deal.value, to: value } },
       });
       const { rows } = await tx.query(
-        `SELECT ${COLUMNS} FROM deal_items di LEFT JOIN products p ON p.id = di.product_id WHERE di.deal_id = $1 ORDER BY di.position`,
+        LIST,
         [dealId],
       );
-      return { items: rows, value };
+      return { items: rows, value, currency: deal.currency };
     });
   }
 }

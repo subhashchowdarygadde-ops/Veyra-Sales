@@ -580,10 +580,27 @@ describe("deals (CRM-DL)", () => {
         }),
         201,
       );
+    // A USD deal is totalled on its own line, never added to the rupee total. 10.01 × 50% = 5.005 → 5.01.
+    await expectStatus(
+      await o.client.post("/deals", {
+        name: "D USD",
+        company_id: company.id,
+        stage_id: proposal,
+        value: "10.01",
+        currency: "USD",
+      }),
+      201,
+    );
     const board = body(await o.client.get(`/pipelines/${pipeline.id}/board`)).data;
     const col = board.stages.find((s: any) => s.id === proposal);
-    expect(col).toMatchObject({ deal_count: 3, total_value: "300000.35", weighted_value: "150000.18" });
-    expect(col.deals).toHaveLength(3);
+    expect(col).toMatchObject({
+      deal_count: 4,
+      totals: [
+        { currency: "INR", value: "300000.35", weighted_value: "150000.18" },
+        { currency: "USD", value: "10.01", weighted_value: "5.01" },
+      ],
+    });
+    expect(col.deals).toHaveLength(4);
     expect(board.stages.find((s: any) => s.name === "Qualification").deal_count).toBe(0);
   });
 });

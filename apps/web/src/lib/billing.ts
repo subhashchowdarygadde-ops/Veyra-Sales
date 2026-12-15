@@ -1,5 +1,8 @@
+import type { CountryPack } from "@veyra-sales/country-packs";
 import type { Tone } from "@/components/ui";
-import type { DocEvent, DocItem, DocTotals, TaxAmount } from "./sales";
+import { en } from "@/i18n/en";
+import { minorUnits } from "./format";
+import type { DocEvent, DocItem, DocTotals, TaxAmount, TaxComponent } from "./sales";
 
 /** Billing types as the API returns them. Money values are decimal strings. */
 export type InvoiceStatus = "draft" | "issued" | "partially_paid" | "paid" | "void";
@@ -31,6 +34,8 @@ export interface Invoice extends DocTotals {
   payment_terms_days: number;
   customer_po_number: string | null;
   reverse_charge: boolean;
+  /** Late-fee terms snapshotted at issue; printed on reminders, never charged automatically. */
+  late_fee: { type: "percent" | "fixed"; value: string; period_days: number | null } | null;
   document_discount_type: "percent" | "amount" | null;
   document_discount_value: string | null;
   round_off_enabled: boolean;
@@ -85,7 +90,15 @@ export interface InvoiceDetail extends Invoice {
   payments_visible: boolean;
 }
 
-export type PaymentMethod = "bank_transfer" | "upi" | "cash" | "cheque" | "card" | "other";
+export type PaymentMethod =
+  | "bank_transfer"
+  | "upi"
+  | "cash"
+  | "cheque"
+  | "card"
+  | "direct_debit"
+  | "online"
+  | "other";
 
 export interface Payment {
   id: string;
@@ -149,8 +162,11 @@ export interface CreditNote {
   reason: CreditReason;
   reason_note: string | null;
   currency: string;
-  supply_type: string;
-  place_of_supply: string | null;
+  exchange_rate: string | null;
+  tax_regime: DocTotals["tax_regime"];
+  tax_treatment: DocTotals["tax_treatment"];
+  place_of_supply_region: string | null;
+  place_of_supply_country: string | null;
   supplier: DocTotals["supplier"];
   customer: DocTotals["customer"];
   taxable_total: string;
@@ -187,7 +203,8 @@ export interface CreditableLine {
   quantity: string;
   unit: string;
   taxable: string;
-  gst_rate: string;
+  currency: string;
+  tax_rates: TaxComponent[];
   credited: string;
   creditable: string;
 }
@@ -205,30 +222,42 @@ export interface BillingSettings {
   footer_text: string | null;
   accent_color: string;
   logo_data_url: string | null;
-  round_off_to_rupee: boolean;
+  round_off_to_whole: boolean;
+  /** Tokens {PREFIX} {FY} {YYYY} {YY} {MM} {SEQ}; at most number_max_length characters. */
+  number_pattern: string;
+  number_max_length: number;
+  show_amount_in_words: boolean;
+  late_fee_type: "none" | "percent" | "fixed";
+  late_fee_value: string | null;
+  late_fee_period_days: number | null;
   reminders_enabled: boolean;
   reminder_offsets: number[];
 }
 
 export type AgeingBucket = "current" | "1_30" | "31_60" | "61_90" | "90_plus";
 
+type BucketAmounts = Record<AgeingBucket, string>;
+
+/** Receivables ageing. Every amount belongs to one currency; totals are per currency. */
 export interface Ageing {
   as_of: string;
-  currency: string;
+  base_currency: string;
   buckets: AgeingBucket[];
   customers: ({
     company_id: string;
     company_name: string;
+    currency: string;
     open_invoices: number;
     outstanding: string;
     unapplied_credits: string;
     net_balance: string;
-  } & Record<AgeingBucket, string>)[];
+  } & BucketAmounts)[];
   invoices: {
     id: string;
     number: string;
     company_id: string;
     company_name: string;
+    currency: string;
     issue_date: string;
     due_date: string;
     grand_total: string;
@@ -236,19 +265,30 @@ export interface Ageing {
     days_past_due: number;
     bucket: AgeingBucket;
   }[];
-  totals: Record<AgeingBucket, string> & {
+  totals: (BucketAmounts & {
+    currency: string;
     outstanding: string;
     overdue: string;
     unapplied_credits: string;
     net_balance: string;
-  };
+  })[];
 }
 
 export interface Statement {
-  customer: { id: string; name: string; legal_name: string | null; gstin: string | null };
+  organization: { display_name: string; legal_name: string; country: string; locale: string };
+  customer: {
+    id: string;
+    name: string;
+    legal_name: string | null;
+    tax_id: string | null;
+    tax_id_type: string | null;
+    default_currency: string | null;
+  };
   from: string;
   to: string;
+  /** The statement is in one currency; currencies lists every currency the customer has documents in. */
   currency: string;
+  currencies: string[];
   opening_balance: string;
   total_debits: string;
   total_credits: string;
@@ -256,6 +296,7 @@ export interface Statement {
   entries: {
     date: string;
     type: string;
+    document_id?: string;
     reference: string;
     description: string;
     debit: string;
@@ -267,18 +308,20 @@ export interface Statement {
 }
 
 export interface BillingSummary {
-  currency: string;
-  invoices_issued: number;
-  invoiced: string;
-  paid: string;
-  credited: string;
-  outstanding: string;
-  overdue: string;
-  overdue_invoices: number;
+  currencies: {
+    currency: string;
+    invoices_issued: number;
+    invoiced: string;
+    paid: string;
+    credited: string;
+    outstanding: string;
+    overdue: string;
+    overdue_invoices: number;
+    unapplied_credits: string;
+    net_balance: string;
+  }[];
   drafts: number;
-  unapplied_credits: string;
-  net_balance: string;
-  last_payment: { payment_date: string; amount: string } | null;
+  last_payment: { payment_date: string; amount: string; currency: string } | null;
 }
 
 export const INVOICE_STATUS: Record<InvoiceEffectiveStatus, { label: string; tone: Tone }> = {
@@ -296,16 +339,16 @@ export const CREDIT_NOTE_STATUS: Record<CreditNoteStatus, { label: string; tone:
   void: { label: "Void", tone: "neutral" },
 };
 
-export const PAYMENT_METHODS: { value: PaymentMethod; label: string }[] = [
-  { value: "bank_transfer", label: "Bank transfer (NEFT/RTGS/IMPS)" },
-  { value: "upi", label: "UPI" },
-  { value: "cheque", label: "Cheque" },
-  { value: "cash", label: "Cash" },
-  { value: "card", label: "Card" },
-  { value: "other", label: "Other" },
-];
-export const methodLabel = (m: PaymentMethod) =>
-  PAYMENT_METHODS.find((x) => x.value === m)?.label.replace(/ \(.*\)$/, "") ?? m;
+const METHOD_LABEL: Record<PaymentMethod, string> = en.paymentMethod;
+
+/** Methods offered in the organization's country, in the pack's order, with the local transfer hint. */
+export function paymentMethodsFor(pack: Pick<CountryPack, "paymentMethods" | "bankTransferHint">) {
+  return pack.paymentMethods.map((value) => ({
+    value,
+    label: value === "bank_transfer" ? `${METHOD_LABEL[value]} (${pack.bankTransferHint})` : METHOD_LABEL[value],
+  }));
+}
+export const methodLabel = (m: PaymentMethod) => METHOD_LABEL[m] ?? m;
 
 export const CREDIT_REASONS: { value: CreditReason; label: string }[] = [
   { value: "discount", label: "Discount after sale" },
@@ -324,20 +367,31 @@ export const BUCKET_LABEL: Record<AgeingBucket, string> = {
   "90_plus": "Over 90 days",
 };
 
-/** Exact two-decimal arithmetic on strings via BigInt paise. Display helpers only. */
-export function toPaise(v: string): bigint {
+/**
+ * Exact arithmetic on amounts as integers of the currency's minor unit (paise, cents, fils; yen
+ * have none). Display and form checks only: the API computes every stored amount.
+ */
+export function toMinor(v: string, currency: string): bigint {
+  const units = minorUnits(currency);
   const neg = v.trim().startsWith("-");
   const [i = "0", f = ""] = v.trim().replace(/^-/, "").split(".");
-  const p = BigInt(i || "0") * 100n + BigInt((f + "00").slice(0, 2));
+  const p = BigInt(i || "0") * 10n ** BigInt(units) + BigInt((f + "000").slice(0, units) || "0");
   return neg ? -p : p;
 }
-export function fromPaise(p: bigint): string {
+export function fromMinor(p: bigint, currency: string): string {
+  const units = minorUnits(currency);
   const neg = p < 0n;
   const a = neg ? -p : p;
-  return `${neg ? "-" : ""}${a / 100n}.${String(a % 100n).padStart(2, "0")}`;
+  const scale = 10n ** BigInt(units);
+  const int = `${neg ? "-" : ""}${a / scale}`;
+  return units === 0 ? int : `${int}.${String(a % scale).padStart(units, "0")}`;
 }
-export const isZero = (v: string) => toPaise(v) === 0n;
-export const MONEY = /^\d{1,14}(\.\d{1,2})?$/;
+export const isZero = (v: string) => !/[1-9]/.test(v);
+/** A positive amount with at most the currency's decimals. */
+export const moneyPattern = (currency: string) => {
+  const units = minorUnits(currency);
+  return new RegExp(`^\\d{1,14}${units ? `(\\.\\d{1,${units}})?` : ""}$`);
+};
 
 /** Today's date (YYYY-MM-DD) in the browser's timezone. */
 export function todayIso(): string {

@@ -10,6 +10,7 @@ async function onboard(page: Page, name: string, business: string) {
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Create account" }).click();
   await page.getByLabel("Business name").fill(business);
+  await page.getByLabel("Country").selectOption("IN");
   await page.getByRole("button", { name: "Create organization" }).click();
   await expect(page.getByRole("heading", { name: /Good to see you/ })).toBeVisible();
 }
@@ -27,8 +28,8 @@ test("E2E-005 scenario 2 in the browser: deal -> products -> quotation -> send -
   browser,
 }) => {
   await onboard(page, "Nisha Rao", "Rao Analytics");
-  await api(page, "/gst-registrations", {
-    gstin: "29AABCS4321K1ZA",
+  await api(page, "/tax-registrations", {
+    tax_id: "29AABCS4321K1ZA",
     legal_name: "Rao Analytics Pvt Ltd",
     address_line1: "4 Residency Road",
     city: "Bengaluru",
@@ -43,7 +44,7 @@ test("E2E-005 scenario 2 in the browser: deal -> products -> quotation -> send -
   const pd = page.getByRole("dialog", { name: "New product or service" });
   await pd.getByLabel("Name").fill("Analytics setup");
   await pd.getByLabel("SAC").fill("8471"); // goods code on a service: rejected
-  await pd.getByLabel("Selling price (₹)").fill("40000");
+  await pd.getByLabel("Selling price (INR)").fill("40000");
   await pd.getByLabel("Tax category").selectOption({ label: "GST 18%" });
   await pd.getByRole("button", { name: "Create" }).click();
   await expect(pd.getByText("Enter a 6-digit SAC such as 998314")).toBeVisible();
@@ -52,7 +53,7 @@ test("E2E-005 scenario 2 in the browser: deal -> products -> quotation -> send -
   await expect(page.getByRole("cell", { name: "Analytics setup", exact: true })).toBeVisible();
 
   // Customer and deal (set up through the API; the CRM screens are covered by E2E-003/004).
-  const company = await api<{ id: string }>(page, "/companies", { name: "Lotus Retail", state_code: "29" });
+  const company = await api<{ id: string }>(page, "/companies", { name: "Lotus Retail", region_code: "29" });
   const contact = await api<{ id: string }>(page, "/contacts", {
     company_id: company.id,
     first_name: "Kiran",

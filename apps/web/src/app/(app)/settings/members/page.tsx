@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { formatTimestamp } from "@/lib/format";
 import { apiDelete, apiPatch, apiPost } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
@@ -173,7 +174,7 @@ export default function MembersPage() {
               <tr key={i.id}>
                 <td>{i.email}</td>
                 <td>{i.role_name}</td>
-                <td className="muted">{new Date(i.expires_at).toLocaleString("en-IN")}</td>
+                <td className="muted">{formatTimestamp(i.expires_at)}</td>
                 <td style={{ textAlign: "right" }}>
                   {canInvite ? (
                     <Button variant="ghost" onClick={() => void revoke(i.id)}>

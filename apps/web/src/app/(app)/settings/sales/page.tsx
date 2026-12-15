@@ -5,6 +5,7 @@ import { apiPatch } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
 import { useSubmit } from "@/lib/use-submit";
+import { NUMBER_PATTERN_HINT, previewNumber } from "@/lib/sales";
 import { Alert, Button, Field, Input, Loading, PageHeader, Panel, Select, Textarea } from "@/components/ui";
 
 interface Settings {
@@ -12,12 +13,15 @@ interface Settings {
   sales_order_prefix: string;
   quotation_validity_days: number;
   default_terms: string | null;
-  round_off_to_rupee: boolean;
+  round_off_to_whole: boolean;
+  number_pattern: string;
+  /** Set by the country pack; read only. */
+  number_max_length: number;
   sales_orders_enabled: boolean;
 }
 
 export default function SalesSettingsPage() {
-  const { can } = useSession();
+  const { can, org, pack } = useSession();
   const settings = useResource<Settings>("/settings/sales");
   const { run, busy, error, fieldErrors } = useSubmit();
   const [f, setF] = useState<Settings | null>(null);
@@ -27,6 +31,12 @@ export default function SalesSettingsPage() {
   }, [settings.data]);
   if (!f) return settings.error ? <Alert>{settings.error.message}</Alert> : <Loading />;
   const manage = can("org:manage");
+  const sample = previewNumber({
+    pattern: f.number_pattern,
+    prefix: f.quotation_prefix,
+    fyStartMonth: org?.fy_start_month ?? pack.fyStartMonth,
+    maxLength: f.number_max_length,
+  });
   return (
     <>
       <PageHeader
@@ -46,7 +56,6 @@ export default function SalesSettingsPage() {
           <Field
             label="Quotation prefix"
             htmlFor="s-qp"
-            hint="Numbers look like QT/26-27/00001"
             error={fieldErrors.quotation_prefix}
           >
             <Input
@@ -54,6 +63,19 @@ export default function SalesSettingsPage() {
               value={f.quotation_prefix}
               disabled={!manage}
               onChange={(e) => setF({ ...f, quotation_prefix: e.target.value.toUpperCase() })}
+            />
+          </Field>
+          <Field
+            label="Number pattern"
+            htmlFor="s-pattern"
+            hint={sample.ok ? `Next quotation looks like ${sample.number}` : NUMBER_PATTERN_HINT}
+            error={fieldErrors.number_pattern ?? (sample.ok ? undefined : sample.reason)}
+          >
+            <Input
+              id="s-pattern"
+              value={f.number_pattern}
+              disabled={!manage}
+              onChange={(e) => setF({ ...f, number_pattern: e.target.value.toUpperCase() })}
             />
           </Field>
           <Field label="Sales order prefix" htmlFor="s-sp" error={fieldErrors.sales_order_prefix}>
@@ -84,11 +106,11 @@ export default function SalesSettingsPage() {
           <Field label="Round off totals" htmlFor="s-round">
             <Select
               id="s-round"
-              value={f.round_off_to_rupee ? "yes" : "no"}
+              value={f.round_off_to_whole ? "yes" : "no"}
               disabled={!manage}
-              onChange={(e) => setF({ ...f, round_off_to_rupee: e.target.value === "yes" })}
+              onChange={(e) => setF({ ...f, round_off_to_whole: e.target.value === "yes" })}
             >
-              <option value="yes">To the nearest rupee</option>
+              <option value="yes">To the nearest whole {org?.default_currency ?? "unit"}</option>
               <option value="no">No rounding</option>
             </Select>
           </Field>
@@ -124,7 +146,12 @@ export default function SalesSettingsPage() {
             onClick={() =>
               void run(() =>
                 apiPatch<Settings>("/settings/sales", {
-                  ...f,
+                  quotation_prefix: f.quotation_prefix,
+                  sales_order_prefix: f.sales_order_prefix,
+                  quotation_validity_days: f.quotation_validity_days,
+                  round_off_to_whole: f.round_off_to_whole,
+                  number_pattern: f.number_pattern,
+                  sales_orders_enabled: f.sales_orders_enabled,
                   default_terms: f.default_terms?.trim() || null,
                 }),
               ).then((r) => {

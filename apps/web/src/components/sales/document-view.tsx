@@ -1,34 +1,73 @@
 "use client";
 
+import { fromMinor, isZero, toMinor } from "@/lib/billing";
+import { countryName, regionLabel } from "@/lib/crm";
 import { formatMoney } from "@/lib/format";
-import { stateName } from "@/lib/crm";
-import { formatQty, formatRate, type DocTotals, type Party } from "@/lib/sales";
+import {
+  componentsLabel,
+  formatQty,
+  formatRate,
+  treatmentLabel,
+  type DocTotals,
+  type Party,
+  type SnapshotAddress,
+  type TaxHeader,
+  type TaxRegime,
+} from "@/lib/sales";
 import s from "./sales.module.css";
 
-function addressLines(a: Record<string, string | null> | null | undefined): string[] {
+/** Words used on documents per tax regime (the document carries its own regime). */
+export const REGIME_TAX_LABEL: Record<TaxRegime, string> = {
+  in_gst: "GST",
+  vat: "VAT",
+  us_sales_tax: "Sales tax",
+  none: "Tax",
+};
+const ITEM_CODE_LABEL: Record<TaxRegime, string> = {
+  in_gst: "HSN/SAC",
+  vat: "Item code",
+  us_sales_tax: "Item code",
+  none: "Item code",
+};
+
+/** Address lines; the country is shown only when it differs from the other party's. */
+function addressLines(a: SnapshotAddress | null | undefined, homeCountry?: string): string[] {
   if (!a) return [];
   return [
     a.line1,
     a.line2,
-    [a.city, stateName(a.state_code), a.postal_code].filter(Boolean).join(", "),
+    [a.city, a.region_name ?? regionLabel(a.country, a.region_code), a.postal_code].filter(Boolean).join(", "),
+    a.country && a.country !== homeCountry ? countryName(a.country) : null,
   ].filter((l): l is string => Boolean(l));
 }
 
-function PartyBlock({ label, party, showContact }: { label: string; party: Party; showContact?: boolean }) {
+function PartyBlock({
+  label,
+  party,
+  regime,
+  homeCountry,
+  showContact,
+}: {
+  label: string;
+  party: Party;
+  regime: TaxRegime;
+  homeCountry?: string;
+  showContact?: boolean;
+}) {
   return (
     <div>
       <p className={s.partyLabel}>{label}</p>
       <p className={s.partyName}>{party.legal_name ?? party.name}</p>
-      {addressLines(party.address).map((l) => (
+      {addressLines(party.address, homeCountry).map((l) => (
         <p className={s.partyLine} key={l}>
           {l}
         </p>
       ))}
       <p className={s.partyLine}>
-        {party.gstin
-          ? `GSTIN ${party.gstin}`
-          : party.registered === false
-            ? "Not registered under GST"
+        {party.tax_id
+          ? `${party.tax_id_label ?? "Tax ID"} ${party.tax_id}`
+          : party.registered === false && regime !== "none"
+            ? `Not registered for ${REGIME_TAX_LABEL[regime]}`
             : null}
       </p>
       {showContact && party.contact ? (
@@ -40,23 +79,43 @@ function PartyBlock({ label, party, showContact }: { label: string; party: Party
   );
 }
 
-export const placeOfSupplyLabel = (code: string | null) =>
-  code === "96" ? "Outside India (96)" : code ? `${stateName(code)} (${code})` : "—";
+/** "Karnataka (29)", "Outside India (96)", "United Kingdom". */
+export function placeOfSupplyLabel(doc: Pick<TaxHeader, "place_of_supply_region" | "place_of_supply_country">) {
+  const { place_of_supply_region: region, place_of_supply_country: country } = doc;
+  if (region === "96") return "Outside India (96)";
+  if (region && country === "IN") return `${regionLabel("IN", region)} (${region})`;
+  if (region && country) return `${regionLabel(country, region)}, ${countryName(country)}`;
+  return countryName(country) ?? "—";
+}
+
+/** Sum two amounts of one currency exactly. */
+export function addStrings(a: string, b: string, currency: string): string {
+  return fromMinor(toMinor(a, currency) + toMinor(b, currency), currency);
+}
 
 /** A quotation version or sales order exactly as stored (snapshot), with server-computed totals. */
 export function DocumentView({ doc }: { doc: DocTotals }) {
   const cur = doc.currency;
-  const hasDiscount = doc.items.some((i) => i.line_discount !== "0.00" || i.document_discount !== "0.00");
+  const regime = doc.tax_regime;
+  const home = doc.supplier.country;
+  const hasDiscount = doc.items.some((i) => !isZero(i.line_discount) || !isZero(i.document_discount));
+  const hasCodes = doc.items.some((i) => i.item_code);
   return (
     <div className={s.doc}>
       <div className={s.parties}>
-        <PartyBlock label="From" party={doc.supplier} />
-        <PartyBlock label="Bill to" party={doc.customer} showContact />
+        <PartyBlock label="From" party={doc.supplier} regime={regime} homeCountry={home} />
+        <PartyBlock label="Bill to" party={doc.customer} regime={regime} homeCountry={home} showContact />
         <div>
           <p className={s.partyLabel}>Place of supply</p>
-          <p className={s.partyLine}>{placeOfSupplyLabel(doc.place_of_supply)}</p>
-          {doc.supply_type && doc.supply_type !== "regular" ? (
-            <p className={s.partyLine}>Supply: {doc.supply_type.replace(/_/g, " ")}</p>
+          <p className={s.partyLine}>{placeOfSupplyLabel(doc)}</p>
+          {doc.tax_treatment !== "regular" && doc.tax_treatment !== "standard" && regime !== "none" ? (
+            <p className={s.partyLine}>{treatmentLabel(regime, doc.tax_treatment)}</p>
+          ) : null}
+          <p className={s.partyLine}>Currency: {cur}</p>
+          {doc.exchange_rate && doc.supplier.base_currency ? (
+            <p className={s.partyLine}>
+              1 {cur} = {formatQty(doc.exchange_rate)} {doc.supplier.base_currency}
+            </p>
           ) : null}
           {doc.prices_include_tax ? <p className={s.partyLine}>Prices include tax</p> : null}
         </div>
@@ -67,12 +126,12 @@ export function DocumentView({ doc }: { doc: DocTotals }) {
             <tr>
               <th>#</th>
               <th>Item</th>
-              <th>HSN/SAC</th>
+              {hasCodes ? <th>{ITEM_CODE_LABEL[regime]}</th> : null}
               <th className={s.num}>Qty</th>
               <th className={s.num}>Rate</th>
               {hasDiscount ? <th className={s.num}>Discount</th> : null}
               <th className={s.num}>Taxable</th>
-              <th className={s.num}>GST</th>
+              <th className={s.num}>{REGIME_TAX_LABEL[regime]}</th>
               <th className={s.num}>Amount</th>
             </tr>
           </thead>
@@ -84,20 +143,20 @@ export function DocumentView({ doc }: { doc: DocTotals }) {
                   {it.name}
                   {it.description ? <span className={s.itemDesc}>{it.description}</span> : null}
                 </td>
-                <td>{it.hsn_sac ?? ""}</td>
+                {hasCodes ? <td>{it.item_code ?? ""}</td> : null}
                 <td className={s.num}>
                   {formatQty(it.quantity)} {it.unit}
                 </td>
                 <td className={s.num}>{formatMoney(it.unit_price, cur)}</td>
                 {hasDiscount ? (
                   <td className={s.num}>
-                    {it.line_discount === "0.00" && it.document_discount === "0.00"
+                    {isZero(it.line_discount) && isZero(it.document_discount)
                       ? "—"
-                      : formatMoney(addStrings(it.line_discount, it.document_discount), cur)}
+                      : formatMoney(addStrings(it.line_discount, it.document_discount, cur), cur)}
                   </td>
                 ) : null}
                 <td className={s.num}>{formatMoney(it.taxable, cur)}</td>
-                <td className={s.num}>{it.taxes.length ? formatRate(it.gst_rate) : "—"}</td>
+                <td className={s.num}>{it.taxes.length ? componentsLabel(it.tax_rates) : "—"}</td>
                 <td className={s.num}>{formatMoney(it.total, cur)}</td>
               </tr>
             ))}
@@ -136,7 +195,7 @@ export function Totals({
         <span>Subtotal</span>
         <span>{formatMoney(doc.subtotal, cur)}</span>
       </div>
-      {doc.discount_total !== "0.00" ? (
+      {!isZero(doc.discount_total) ? (
         <div>
           <span>Discount</span>
           <span>-{formatMoney(doc.discount_total, cur)}</span>
@@ -154,7 +213,7 @@ export function Totals({
           <span>{formatMoney(t.amount, cur)}</span>
         </div>
       ))}
-      {doc.round_off !== "0.00" ? (
+      {!isZero(doc.round_off) ? (
         <div>
           <span>Round off</span>
           <span>{formatMoney(doc.round_off, cur)}</span>
@@ -166,16 +225,6 @@ export function Totals({
       </div>
     </div>
   );
-}
-
-/** Sum two non-negative 2-decimal strings exactly (BigInt on paise). */
-export function addStrings(a: string, b: string): string {
-  const toPaise = (v: string) => {
-    const [i, f = ""] = v.split(".");
-    return BigInt(i!) * 100n + BigInt((f + "00").slice(0, 2));
-  };
-  const total = toPaise(a) + toPaise(b);
-  return `${total / 100n}.${String(total % 100n).padStart(2, "0")}`;
 }
 
 export { s as salesStyles };
