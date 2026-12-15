@@ -1,6 +1,6 @@
 # VEYRA Sales: Product Requirements
 
-Scope, modules, journeys, priorities and open decisions are defined in `docs/BLUEPRINT.md` (approved direction: India-first B2B, CRM + basic and advanced billing, manual and online payments, AWS Mumbai). This document records the acceptance criteria per delivered phase. It is updated as each phase ships.
+Scope, modules, journeys, priorities and open decisions are defined in `docs/BLUEPRINT.md` (approved direction: global B2B for startups and mid-size companies, per `docs/decisions/ADR-0006-global-first.md`; CRM + basic and advanced billing, manual and online payments, AWS Mumbai). This document records the acceptance criteria per delivered phase. It is updated as each phase ships.
 
 ## Phase 1: Platform foundation
 

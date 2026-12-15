@@ -29,7 +29,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Build shared packages
-        run: pnpm --filter @veyra-sales/money run build
+        run: pnpm --filter @veyra-sales/money run build && pnpm --filter @veyra-sales/country-packs run build
       - name: Lint
         run: pnpm lint
       - name: Typecheck
@@ -61,7 +61,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @veyra-sales/money run build
+      - run: pnpm --filter @veyra-sales/money run build && pnpm --filter @veyra-sales/country-packs run build
       - name: End-to-end tests (Playwright, system Chrome)
         run: pnpm --filter @veyra-sales/web run e2e
       - uses: actions/upload-artifact@v4

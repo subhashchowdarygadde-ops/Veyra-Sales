@@ -5,6 +5,8 @@
 Status: Draft for product-owner review, 14 Dec 2026.
 Legend: **[Confirmed]** stated in the brief; **[Assumption]** sensible default, change if wrong; **[Open]** needs a product-owner decision (see §16).
 
+> **Amendment, 15 Dec 2026: Global-first.** The product owner changed the target market from India-first to global (India, UAE and GCC, UK, Europe, US, Southeast Asia; domestic and cross-border). Where this blueprint assumes INR, GST, GSTIN, Indian states, an April financial year or Indian formats, read it as "the India country pack". The binding decisions are in `docs/decisions/ADR-0006-global-first.md`. Hosting (AWS Mumbai) and the VEYRA Desk and Hub boundaries are unchanged.
+
 Companion documents:
 - `docs/product/competitor-analysis.md`
 - `docs/finance/calculation-rules-and-gst.md`
@@ -20,7 +22,7 @@ Full analysis: `docs/product/competitor-analysis.md`. Key finding: CRMs (HubSpot
 ## 2. Positioning
 
 **VEYRA Sales: one customer, one connected sales journey, one reliable view of revenue.**
-For Indian B2B companies of 1–1,000 people that today stitch a CRM to a billing tool, VEYRA Sales is the customer-to-cash platform where a deal becomes a GST-correct invoice and a reconciled payment without re-typing, and where every rep sees what the customer owes before they sell more.
+For startup and mid-size B2B companies in India, the UAE and GCC, the UK, Europe, the US and Southeast Asia that today stitch a CRM to a billing tool, VEYRA Sales is the customer-to-cash platform where a deal becomes a tax-correct invoice in the customer's currency and a reconciled payment without re-typing, and where every rep sees what the customer owes before they sell more.
 
 ## 3. Feature scope
 
@@ -346,8 +348,8 @@ Blocking Phase 4–5 (can wait):
 10. Will a Chartered Accountant review the invoice format and GST rules?
 
 Non-blocking assumptions (will proceed unless told otherwise):
-- INR only at launch; multi-currency fields present but disabled. **[Assumption]**
-- Financial year April–March; invoice series resets each FY. **[Assumption]**
-- Org timezone default Asia/Kolkata. **[Assumption]**
+- ~~INR only at launch~~ Superseded by ADR-0006: currency per document, base currency chosen at onboarding.
+- Financial year and series reset follow the country pack (April for India, January elsewhere), editable per organization. (ADR-0006)
+- Org timezone, locale and currency are chosen at onboarding from the country pack. (ADR-0006)
 - Sales orders optional per org setting. **[Assumption]**
 - Lead scoring rule-based, no AI in v1. **[Assumption]**

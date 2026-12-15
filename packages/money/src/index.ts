@@ -1,5 +1,5 @@
 export { Decimal, MoneyError, toDecimal, roundMoney, formatFixed, type DecimalInput } from "./decimal.js";
-export { CURRENCIES, getCurrency, type Currency } from "./currency.js";
+export { CURRENCIES, getCurrency, isSupportedCurrency, type Currency } from "./currency.js";
 export { allocateProRata } from "./allocation.js";
 export {
   GST_STATES,
@@ -11,6 +11,7 @@ export {
   type SupplyType,
   type TaxComponentRate,
   type TaxComponentType,
+  type GstComponentType,
   type GstResolution,
   type GstResolutionInput,
 } from "./gst.js";
@@ -32,5 +33,20 @@ export {
   type BalanceInput,
   type InvoiceStatus,
 } from "./balance.js";
-export { financialYearOf, formatDocumentNumber } from "./numbering.js";
+export { financialYearOf, formatDocumentNumber, renderDocumentNumber } from "./numbering.js";
+export {
+  resolveTax,
+  convertAmount,
+  TAX_REGIMES,
+  TAX_CATEGORY_KINDS,
+  VAT_TREATMENTS,
+  type TaxRegimeId,
+  type TaxCategoryKind,
+  type VatTreatment,
+  type ConfiguredRate,
+  type TaxNote,
+  type TaxResolution,
+  type TaxResolutionInput,
+} from "./tax.js";
+export { amountInWords } from "./words.js";
 export { calculateCreditNote, type CreditLineInput, type CreditNoteInput } from "./credit.js";

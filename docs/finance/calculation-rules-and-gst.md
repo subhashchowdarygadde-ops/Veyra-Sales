@@ -1,4 +1,4 @@
-# VEYRA Sales: Money, Calculation Rules and GST Design
+# VEYRA Sales: Money, Calculation Rules and Tax Design
 
 Status: Phase 0 draft, 14 Dec 2026. Items marked **[PO decision]** need product-owner confirmation before Phase 4. Items marked **[Verify]** must be re-checked against the official source before statutory features ship. VEYRA does not claim GST compliance until the checklist in §9 is signed off.
 
@@ -19,6 +19,25 @@ Rounding mode: **ROUND_HALF_UP** at currency precision, applied at the points li
 
 Each quotation, sales-order, invoice, credit-note and debit-note line carries:
 `quantity`, `unit_price`, `price_includes_tax` (bool, document-level), `line_discount` (`{type: percent|amount, value}`), `tax_category_id` → resolved to tax components, `hsn_sac`, `uqc` (unit), and snapshot fields (description, name) copied at issue.
+
+## 2b. Tax regimes (Global foundation, ADR-0006)
+
+Tax components for a line come from `resolveTax` in `packages/money/src/tax.ts`. The regime is the seller organization's; rates always come from the organization's tax categories. Every regime feeds the same calculation engine (§3, §4), so rounding and totals behave identically.
+
+| Regime | Used by | Input | Components produced |
+|---|---|---|---|
+| `in_gst` | India pack | category rate `GST` (+ optional `CESS`), supplier state, place of supply, supply type | CGST + SGST/UTGST (intra-state) or IGST (inter-state, SEZ, export with payment); none under LUT, exempt, nil-rated or non-GST (§5) |
+| `vat` | UAE, UK, generic pack | category rate (usually `VAT`), document treatment | the configured rate (`standard`); the same code at 0 % (`zero_rated` category or supply); nothing with a note (`reverse_charge`, `out_of_scope`); nothing (`exempt` / `out_of_scope` category) |
+| `us_sales_tax` | US pack | the document's jurisdiction rate (for example `STATE` 6.25 + `CITY` 2), customer exemption | the jurisdiction components on taxable categories; nothing when the customer is exempt or the category is non-taxable |
+| `none` | sellers not registered for tax | | nothing |
+
+Category kinds are regime-neutral: `taxable`, `zero_rated`, `exempt`, `out_of_scope`. India's "nil rated" and "non-GST" map to `zero_rated` and `out_of_scope` and keep a `reporting_code` for GST returns.
+
+**Currency precision.** Amounts round to the document currency's ISO 4217 minor units (`packages/money/src/currency.ts`): 0 for JPY, KRW, VND; 3 for KWD, BHD, OMR, JOD; 2 otherwise. Unit prices and rates keep 4 decimals.
+
+**Tax in the reporting currency.** Where the seller's pack names a tax reporting currency (UK: GBP, VAT Notice 700/21; UAE: AED, VAT Executive Regulation Art. 59) and the document is in another currency, the document must carry an exchange rate and shows the tax total converted with `convertAmount` (half-up to the reporting currency's minor units).
+
+**Rates shipped as seed data** (editable per organization, **[Verify]** with an adviser in each country before relying on them): India 0/5/18/40 % (from 22 Sep 2025); UAE 5 % standard, zero-rated, exempt; UK 20 % standard, 5 % reduced, zero-rated, exempt, outside the scope; US: no rates (each organization configures its jurisdiction rates); other countries: zero-rated and exempt only, the standard rate is entered at onboarding.
 
 ## 3. Calculation order (tax-exclusive pricing)
 

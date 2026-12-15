@@ -49,7 +49,14 @@ export const GST_STATES: Readonly<Record<string, { name: string; utWithoutLegisl
 
 export const OTHER_TERRITORY_CODE = "97";
 
-export type TaxComponentType = "CGST" | "SGST" | "UTGST" | "IGST" | "CESS";
+/**
+ * A tax component code, e.g. "CGST", "SGST", "UTGST", "IGST", "CESS" (India GST), "VAT" (VAT regimes)
+ * or a sales-tax jurisdiction code such as "STATE" or "CITY". Regimes decide which codes appear.
+ */
+export type TaxComponentType = string;
+
+/** Component codes produced by the India GST regime. */
+export type GstComponentType = "CGST" | "SGST" | "UTGST" | "IGST" | "CESS";
 
 export interface TaxComponentRate {
   type: TaxComponentType;
