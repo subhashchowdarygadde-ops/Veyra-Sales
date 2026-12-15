@@ -43,8 +43,8 @@ let n = 0;
 async function newOrg(): Promise<Owner> {
   const o = await ownerWithOrg(env.app, `billing-org-${++n}`);
   expectStatus(
-    await o.client.post("/gst-registrations", {
-      gstin: gstin("29", `AAACB${String(2000 + n)}F`),
+    await o.client.post("/tax-registrations", {
+      tax_id: gstin("29", `AAACB${String(2000 + n)}F`),
       legal_name: `Billing Test ${n} Pvt Ltd`,
       address_line1: "5 Residency Road",
       city: "Bengaluru",
@@ -78,7 +78,7 @@ async function customer(
   o: Owner,
   name = `${NAMES[++n % NAMES.length]} ${Math.random().toString(36).slice(2, 7)} Traders`,
 ) {
-  const res = await o.client.post("/companies", { name, state_code: "29" });
+  const res = await o.client.post("/companies", { name, region_code: "29" });
   expectStatus(res, 201);
   const c = body(res).data;
   expectStatus(
@@ -86,7 +86,7 @@ async function customer(
       kind: "billing",
       line1: "44 Church Street",
       city: "Bengaluru",
-      state_code: "29",
+      region_code: "29",
       postal_code: "560001",
       country: "IN",
       is_default: true,
@@ -201,7 +201,11 @@ describe("invoices (BIL-INV)", () => {
       issue_date: "2026-12-14",
       due_date: "2027-01-13",
       payment_terms_days: 30,
-      place_of_supply: "29",
+      currency: "INR",
+      tax_regime: "in_gst",
+      tax_treatment: "regular",
+      place_of_supply_region: "29",
+      place_of_supply_country: "IN",
       subtotal: "37500.00",
       discount_total: "3750.00",
       taxable_total: "33750.00",
@@ -216,9 +220,13 @@ describe("invoices (BIL-INV)", () => {
     expect(draft.grand_total).toBe(so.grand_total);
     expect(draft.customer).toMatchObject({
       name: "Kaveri Retail",
-      address: { line1: "44 Church Street", state_code: "29" },
+      address: { line1: "44 Church Street", region_code: "29", country: "IN" },
     });
-    expect(draft.supplier).toMatchObject({ gstin: expect.stringMatching(/^29/), registered: true });
+    expect(draft.supplier).toMatchObject({
+      tax_id: expect.stringMatching(/^29/),
+      tax_id_type: "IN_GSTIN",
+      registered: true,
+    });
     // A second invoice for the same order is refused.
     expect((await o.client.post(`/sales-orders/${so.id}/invoice`, {})).statusCode).toBe(409);
     // The order and quotation screens find their invoice through these filters.
@@ -295,7 +303,7 @@ describe("invoices (BIL-INV)", () => {
     expect(fy.number).toBe("VS/27-28/00101");
     // Unregistered customers: at ₹50,000 or more the address must be on the invoice [CGST Rule 46(e)].
     const bare = body(
-      await o.client.post("/companies", { name: "No Address Traders", state_code: "29" }),
+      await o.client.post("/companies", { name: "No Address Traders", region_code: "29" }),
     ).data;
     const big = await invoice(o, bare.id, "50000", { issue: false });
     const refused = await o.client.post(`/invoices/${big.id}/issue`, {});
@@ -687,6 +695,7 @@ describe("receivables (BIL-REC)", () => {
     const ageing = await get(o, "/receivables/ageing");
     const row = ageing.customers.find((r: any) => r.company_id === c.id);
     expect(row).toMatchObject({
+      currency: "INR",
       open_invoices: 3,
       current: "590.00",
       "1_30": "2360.00",
@@ -733,8 +742,14 @@ describe("receivables (BIL-REC)", () => {
     expect(pdf.rawPayload.subarray(0, 5).toString()).toBe("%PDF-");
     const ageingCsv = await o.client.get("/receivables/ageing?format=csv");
     expect(ageingCsv.body.split("\r\n")[0]).toContain("90_plus");
+    expect(ageing.totals).toEqual([
+      expect.objectContaining({ currency: "INR", outstanding: expect.any(String) }),
+    ]);
+    expect(st).toMatchObject({ currency: "INR", currencies: ["INR"] });
     const summary = await get(o, `/companies/${c.id}/billing-summary`);
-    expect(summary).toMatchObject({
+    expect(summary.currencies).toHaveLength(1);
+    expect(summary.currencies[0]).toMatchObject({
+      currency: "INR",
       outstanding: "3950.00",
       overdue: "3360.00",
       overdue_invoices: 2,

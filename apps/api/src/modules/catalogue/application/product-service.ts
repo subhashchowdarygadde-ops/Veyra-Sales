@@ -19,7 +19,8 @@ export interface ProductInput {
   description?: string | null;
   category_id?: string | null;
   unit?: string;
-  hsn_sac?: string | null;
+  /** Classification code: HSN/SAC in India, a commodity or internal code elsewhere. */
+  item_code?: string | null;
   selling_price: string;
   cost_price?: string | null;
   tax_category_id: string;
@@ -27,7 +28,7 @@ export interface ProductInput {
   is_active?: boolean;
 }
 
-const COLUMNS = `p.id, p.type, p.name, p.sku, p.description, p.category_id, pc.name AS category_name, p.unit, p.hsn_sac,
+const COLUMNS = `p.id, p.type, p.name, p.sku, p.description, p.category_id, pc.name AS category_name, p.unit, p.item_code,
   p.selling_price::text AS selling_price, p.cost_price::text AS cost_price, p.currency, p.tax_category_id,
   tc.name AS tax_category_name, tc.kind AS tax_kind, p.discount_allowed, p.is_active, p.created_at, p.updated_at`;
 const FROM = `products p JOIN tax_categories tc ON tc.id = p.tax_category_id LEFT JOIN product_categories pc ON pc.id = p.category_id`;
@@ -74,16 +75,21 @@ export function decimal4(value: string, field: string, opts: { positive?: boolea
   return d.toFixed(4);
 }
 
-/** HSN for goods (4, 6 or 8 digits), SAC for services (6 digits, starting 99). */
-export function validateHsnSac(type: "goods" | "service", code: string | null | undefined) {
+/**
+ * Item code checks depend on the organization's country. India: HSN for goods (4, 6 or 8 digits),
+ * SAC for services (6 digits, starting 99). Elsewhere the route's format check is enough.
+ */
+export async function validateItemCode(tx: Tx, type: "goods" | "service", code: string | null | undefined) {
   if (!code) return;
+  const { rows } = await tx.query("SELECT country FROM organizations WHERE id = app_current_org()");
+  if (rows[0]?.country !== "IN") return;
   const ok = type === "service" ? /^99[0-9]{4}$/.test(code) : /^([0-9]{4}|[0-9]{6}|[0-9]{8})$/.test(code);
   if (!ok)
     throw validation(
       type === "service" ? "SAC codes are 6 digits starting with 99" : "HSN codes are 4, 6 or 8 digits",
       [
         {
-          field: "hsn_sac",
+          field: "item_code",
           code: "invalid_hsn_sac",
           message: type === "service" ? "Enter a 6-digit SAC such as 998314" : "Enter a 4, 6 or 8 digit HSN",
         },
@@ -150,7 +156,7 @@ export class ProductService {
       if (query.q) {
         params.push(likePattern(query.q));
         where.push(
-          `(p.name ILIKE $${params.length} OR p.sku ILIKE $${params.length} OR p.hsn_sac LIKE $${params.length})`,
+          `(p.name ILIKE $${params.length} OR p.sku ILIKE $${params.length} OR p.item_code ILIKE $${params.length})`,
         );
       }
       if (query.type) {
@@ -195,7 +201,7 @@ export class ProductService {
     return withTenant(this.db, ctx.orgId, async (tx) => {
       const grants = await loadGrants(tx, ctx.memberId);
       grants.require("product:write");
-      validateHsnSac(input.type, input.hsn_sac);
+      await validateItemCode(tx, input.type, input.item_code);
       await assertRefs(tx, input);
       const id = newId();
       const values = {
@@ -204,9 +210,10 @@ export class ProductService {
       };
       try {
         await tx.query(
-          `INSERT INTO products (id, organization_id, type, name, sku, description, category_id, unit, hsn_sac, selling_price,
-             cost_price, tax_category_id, discount_allowed, is_active, created_by, updated_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15)`,
+          `INSERT INTO products (id, organization_id, type, name, sku, description, category_id, unit, item_code, selling_price,
+             cost_price, tax_category_id, discount_allowed, is_active, created_by, updated_by, currency)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15,
+                   (SELECT default_currency FROM organizations WHERE id = $2))`,
           [
             id,
             ctx.orgId,
@@ -216,7 +223,7 @@ export class ProductService {
             input.description ?? null,
             input.category_id ?? null,
             input.unit ?? "NOS",
-            input.hsn_sac ?? null,
+            input.item_code ?? null,
             values.selling_price,
             values.cost_price,
             input.tax_category_id,
@@ -263,9 +270,10 @@ export class ProductService {
           throw new AppError("forbidden", "You cannot change cost prices");
         next.cost_price = patch.cost_price ? decimal4(patch.cost_price, "cost_price") : null;
       }
-      validateHsnSac(
+      await validateItemCode(
+        tx,
         (patch.type ?? before.type) as "goods" | "service",
-        "hsn_sac" in patch ? patch.hsn_sac : before.hsn_sac,
+        "item_code" in patch ? patch.item_code : before.item_code,
       );
       await assertRefs(tx, patch);
       const changes = diff(before, next);

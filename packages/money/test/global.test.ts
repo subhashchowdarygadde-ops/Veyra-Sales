@@ -204,14 +204,18 @@ describe("currencies and multi-currency documents (CUR-001..003)", () => {
 describe("amount in words (WORDS-001)", () => {
   it("uses Indian or international grouping and the currency's unit names", () => {
     expect(amountInWords("1180000.50", "INR", "indian")).toBe(
-      "Rupees Eleven Lakh Eighty Thousand and Paise Fifty Only",
+      "Rupees Eleven Lakh Eighty Thousand and Fifty Paise Only",
     );
     expect(amountInWords("1180000.50", "USD")).toBe(
-      "Dollars One Million One Hundred Eighty Thousand and Cents Fifty Only",
+      "Dollars One Million One Hundred Eighty Thousand and Fifty Cents Only",
     );
-    expect(amountInWords("12.345", "KWD")).toBe("Dinars Twelve and Fils Three Hundred Forty-Five Only");
+    expect(amountInWords("12.345", "KWD")).toBe("Dinars Twelve and Three Hundred Forty-Five Fils Only");
     expect(amountInWords("0", "AED")).toBe("Dirhams Zero Only");
-    expect(amountInWords("250000000", "INR", "indian")).toBe("Rupees Twenty-Five Crore Only");
+    expect(amountInWords("250000000", "INR", "indian")).toBe("Rupees Twenty Five Crore Only");
+    // Same wording as the Phase 3 India PDFs.
+    expect(amountInWords("12345678.05", "INR", "indian")).toBe(
+      "Rupees One Crore Twenty Three Lakh Forty Five Thousand Six Hundred Seventy Eight and Five Paise Only",
+    );
   });
 });
 

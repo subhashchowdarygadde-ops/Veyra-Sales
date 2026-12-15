@@ -17,7 +17,7 @@ import {
   toPage,
 } from "../../crm/index.js";
 import { loadGrants } from "../../organization/index.js";
-import { loadItems } from "./document-builder.js";
+import { loadItems, TAX_HEADER_INSERT, taxHeaderColumns } from "./document-builder.js";
 import { loadQuotation } from "./quotation-service.js";
 import { docEvents, loadSettings, nextDocumentNumber, recordDocEvent } from "./sales-common.js";
 
@@ -55,7 +55,7 @@ export interface OrderListQuery {
 
 const ORDER_COLUMNS = `so.id, so.number, so.company_id, co.name AS company_name, so.contact_id, so.deal_id, so.quotation_id,
   q.number AS quotation_number, qv.version AS quotation_version, so.owner_member_id, so.status, so.order_date,
-  so.expected_delivery_date, so.customer_po_number, so.currency, so.prices_include_tax, so.supply_type, so.place_of_supply,
+  so.expected_delivery_date, so.customer_po_number, so.prices_include_tax, ${taxHeaderColumns("so")},
   so.supplier, so.customer, so.subtotal::text, so.discount_total::text, so.taxable_total::text, so.tax_totals,
   so.tax_total::text, so.round_off::text, so.grand_total::text, so.terms, so.notes, so.cancel_reason, so.created_at,
   so.updated_at,
@@ -108,15 +108,17 @@ export class SalesOrderService {
         settings.sales_order_prefix,
         orderDate,
         settings.fy_start_month,
+        { pattern: settings.number_pattern, maxLength: settings.number_max_length },
       );
       try {
         await tx.query(
           `INSERT INTO sales_orders (id, organization_id, number, company_id, contact_id, deal_id, quotation_id, quotation_version_id,
-             owner_member_id, status, order_date, expected_delivery_date, customer_po_number, currency, prices_include_tax,
-             supply_type, place_of_supply, supplier, customer, document_discount_type, document_discount_value, round_off_enabled,
+             owner_member_id, status, order_date, expected_delivery_date, customer_po_number, prices_include_tax,
+             ${TAX_HEADER_INSERT}, supplier, customer, document_discount_type, document_discount_value, round_off_enabled,
              subtotal, discount_total, taxable_total, tax_totals, tax_total, round_off, grand_total, terms, notes, created_by, updated_by)
            SELECT $1, q.organization_id, $2, q.company_id, q.contact_id, q.deal_id, q.id, v.id, q.owner_member_id, 'confirmed', $3,
-                  $4, $5, v.currency, v.prices_include_tax, v.supply_type, v.place_of_supply, v.supplier, v.customer,
+                  $4, $5, v.prices_include_tax, v.currency, v.exchange_rate, v.tax_regime, v.tax_treatment,
+                  v.place_of_supply_region, v.place_of_supply_country, v.sales_tax_rate_id, v.supplier, v.customer,
                   v.document_discount_type, v.document_discount_value, v.round_off_enabled, v.subtotal, v.discount_total,
                   v.taxable_total, v.tax_totals, v.tax_total, v.round_off, v.grand_total, v.terms, coalesce($6, v.notes), $7, $7
              FROM quotations q JOIN quotation_versions v ON v.id = q.current_version_id WHERE q.id = $8`,
@@ -137,11 +139,11 @@ export class SalesOrderService {
         throw err;
       }
       await tx.query(
-        `INSERT INTO document_items (id, organization_id, sales_order_id, position, product_id, name, description, hsn_sac, unit,
-           quantity, unit_price, discount_type, discount_value, tax_category_id, tax_category_name, gst_rate, cess_rate, gross,
+        `INSERT INTO document_items (id, organization_id, sales_order_id, position, product_id, name, description, item_code, unit,
+           quantity, unit_price, discount_type, discount_value, tax_category_id, tax_category_name, tax_rates, gross,
            line_discount, document_discount, taxable, taxes, tax_total, total)
-         SELECT gen_random_uuid(), organization_id, $1, position, product_id, name, description, hsn_sac, unit, quantity, unit_price,
-                discount_type, discount_value, tax_category_id, tax_category_name, gst_rate, cess_rate, gross, line_discount,
+         SELECT gen_random_uuid(), organization_id, $1, position, product_id, name, description, item_code, unit, quantity, unit_price,
+                discount_type, discount_value, tax_category_id, tax_category_name, tax_rates, gross, line_discount,
                 document_discount, taxable, taxes, tax_total, total
            FROM document_items WHERE quotation_version_id = $2 ORDER BY position`,
         [id, q.current_version_id],
@@ -188,7 +190,7 @@ export class SalesOrderService {
           quotation_id: quotationId,
           company_id: q.company_id,
           grand_total: q.grand_total,
-          currency: "INR",
+          currency: q.currency,
         },
       });
       return this.getIn(tx, id);

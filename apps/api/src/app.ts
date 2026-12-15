@@ -38,7 +38,7 @@ import {
   type AuthProvider,
 } from "./modules/identity/index.js";
 import {
-  GstRegistrationService,
+  TaxRegistrationService,
   MemberService,
   OrganizationService,
   RoleService,
@@ -61,6 +61,7 @@ import {
   ReceivablesService,
   ReminderService,
   billingRoutes,
+  seedBillingDefaults,
 } from "./modules/billing/index.js";
 import { systemClock, type Clock } from "./shared/clock.js";
 import type { Db } from "./shared/db.js";
@@ -222,11 +223,15 @@ export async function buildApp({
         identity,
         cookies,
         webPublicUrl: config.WEB_PUBLIC_URL,
-        organizations: new OrganizationService(db, [seedDefaultPipeline, seedSalesDefaults]),
+        organizations: new OrganizationService(db, [
+          seedDefaultPipeline,
+          seedSalesDefaults,
+          seedBillingDefaults,
+        ]),
         members: new MemberService(db, clock, identity, config.INVITATION_TTL_HOURS),
         roles: new RoleService(db),
         teams: new TeamService(db),
-        gst: new GstRegistrationService(db),
+        taxRegistrations: new TaxRegistrationService(db),
       });
       await v1.register(auditRoutes, { db });
       await v1.register(crmRoutes, {

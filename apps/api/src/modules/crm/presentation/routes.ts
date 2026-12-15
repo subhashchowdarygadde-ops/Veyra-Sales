@@ -54,12 +54,28 @@ const Url = z
   .regex(/^(https?:\/\/)?[\w.-]+\.[a-z]{2,}(\/\S*)?$/i, "Enter a website such as example.com")
   .nullish()
   .or(z.literal("").transform(() => null));
-const StateCode = z
+/** Region from the country's list: Indian GST state code (29), US state (CA), emirate (DU). */
+const RegionCode = z
   .string()
-  .regex(/^[0-9]{2}$/, "Use a 2-digit GST state code")
-  .nullish();
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z0-9]{1,3}$/, "Choose a region from the list")
+  .nullish()
+  .or(z.literal("").transform(() => null));
+const TaxIdType = z.enum([
+  "IN_GSTIN",
+  "IN_PAN",
+  "AE_TRN",
+  "GB_VAT",
+  "US_EIN",
+  "US_SALES_TAX_PERMIT",
+  "EU_VAT",
+  "SA_VAT",
+  "VAT",
+  "OTHER",
+]);
 const Country = z.string().regex(/^[A-Z]{2}$/);
-const Money = z.string().regex(/^\d{1,16}(\.\d{1,2})?$/, "Enter an amount such as 125000.00");
+const Money = z.string().regex(/^\d{1,15}(\.\d{1,3})?$/, "Enter an amount such as 125000.00");
 const DateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 const DateTime = z.string().datetime({ offset: true });
 const Tags = z.array(text(40)).max(20);
@@ -80,25 +96,28 @@ const CompanyFields = {
   website: Url,
   industry: optText(100),
   company_size: CompanySize.nullish(),
-  gst_treatment: z
-    .enum(["registered", "unregistered", "composition", "sez", "overseas", "consumer"])
+  tax_status: z.enum(["registered", "unregistered", "consumer"]).optional(),
+  tax_detail: z.enum(["composition", "sez"]).nullish(),
+  tax_id_type: TaxIdType.nullish(),
+  tax_id: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .min(2)
+    .max(40)
+    .nullish()
+    .or(z.literal("").transform(() => null)),
+  other_tax_ids: z
+    .array(z.object({ type: TaxIdType, value: z.string().trim().min(2).max(40) }).strict())
+    .max(10)
     .optional(),
-  gstin: z
+  tax_exempt: z.boolean().optional(),
+  default_currency: z
     .string()
-    .trim()
-    .toUpperCase()
-    .length(15)
-    .nullish()
-    .or(z.literal("").transform(() => null)),
-  pan: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, "Enter a valid PAN")
-    .nullish()
-    .or(z.literal("").transform(() => null)),
+    .regex(/^[A-Z]{3}$/)
+    .nullish(),
   country: Country.optional(),
-  state_code: StateCode,
+  region_code: RegionCode,
   account_type: z.enum(["prospect", "customer", "partner", "other"]).optional(),
   status: z.enum(["active", "inactive"]).optional(),
   payment_terms_days: z.number().int().min(0).max(365).nullish(),
@@ -113,8 +132,9 @@ const AddressFields = {
   line1: text(200),
   line2: optText(200),
   city: text(100),
-  state_code: StateCode,
-  postal_code: z.string().trim().max(12).nullish(),
+  region_code: RegionCode,
+  region_name: optText(100),
+  postal_code: z.string().trim().max(20).nullish(),
   country: Country.optional(),
   is_default: z.boolean().optional(),
 };
@@ -146,7 +166,7 @@ const LeadFields = {
   industry: optText(100),
   company_size: CompanySize.nullish(),
   country: Country.optional(),
-  state_code: StateCode,
+  region_code: RegionCode,
   city: optText(100),
   description: optText(5000),
   score: z.number().int().min(0).max(100).optional(),

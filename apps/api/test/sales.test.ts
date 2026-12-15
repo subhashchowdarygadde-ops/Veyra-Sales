@@ -37,8 +37,8 @@ let slugCounter = 0;
 async function newOrg(registered = true): Promise<Owner> {
   const o = await ownerWithOrg(env.app, `sales-org-${++slugCounter}`);
   if (registered) {
-    const res = await o.client.post("/gst-registrations", {
-      gstin: gstin("29", `AAACV${String(1000 + slugCounter)}F`),
+    const res = await o.client.post("/tax-registrations", {
+      tax_id: gstin("29", `AAACV${String(1000 + slugCounter)}F`),
       legal_name: `Veyra Test ${slugCounter} Pvt Ltd`,
       address_line1: "12 MG Road",
       city: "Bengaluru",
@@ -82,21 +82,24 @@ describe("catalogue (SAL-CAT)", () => {
   it("SAL-CAT-001 seeds GST categories effective 22 Sep 2025 for every new organization", async () => {
     const o = await newOrg();
     const cats = body(await o.client.get("/tax-categories")).data as any[];
-    expect(cats.map((c) => [c.name, c.kind, c.gst_rate])).toEqual([
-      ["GST 0%", "taxable", "0.0000"],
-      ["GST 5%", "taxable", "5.0000"],
-      ["GST 18%", "taxable", "18.0000"],
-      ["GST 40%", "taxable", "40.0000"],
-      ["Exempt", "exempt", null],
-      ["Nil rated", "nil_rated", null],
-      ["Non-GST", "non_gst", null],
+    expect(cats.map((c) => [c.name, c.kind, c.total_rate, c.reporting_code])).toEqual([
+      ["GST 0%", "taxable", "0", null],
+      ["GST 5%", "taxable", "5", null],
+      ["GST 18%", "taxable", "18", null],
+      ["GST 40%", "taxable", "40", null],
+      ["Exempt", "exempt", "0", null],
+      // Nil rated and non-GST map onto the regime-neutral kinds and keep their GST return code.
+      ["Nil rated", "zero_rated", "0", "nil_rated"],
+      ["Non-GST", "out_of_scope", "0", "non_gst"],
     ]);
+    expect(cats[2].components).toEqual([{ code: "GST", rate: "18" }]);
     expect(cats[2].rates[0]).toMatchObject({ effective_from: "2025-09-22", effective_to: null });
     const settings = body(await o.client.get("/settings/sales")).data;
     expect(settings).toMatchObject({
       quotation_prefix: "QT",
       quotation_validity_days: 30,
-      round_off_to_rupee: true,
+      round_off_to_whole: true,
+      number_pattern: "{PREFIX}/{FY}/{SEQ}",
     });
   });
 
@@ -106,12 +109,12 @@ describe("catalogue (SAL-CAT)", () => {
     const badSac = await o.client.post("/products", {
       type: "service",
       name: "Consulting",
-      hsn_sac: "8471",
+      item_code: "8471",
       selling_price: "1000",
       tax_category_id: gst18,
     });
     expect(badSac.statusCode).toBe(422);
-    expect(body(badSac).error!.details[0]).toMatchObject({ field: "hsn_sac", code: "invalid_hsn_sac" });
+    expect(body(badSac).error!.details[0]).toMatchObject({ field: "item_code", code: "invalid_hsn_sac" });
     const floatPrice = await o.client.post("/products", {
       type: "service",
       name: "Consulting",
@@ -124,7 +127,7 @@ describe("catalogue (SAL-CAT)", () => {
       type: "service",
       name: "Implementation",
       sku: "IMPL-01",
-      hsn_sac: "998314",
+      item_code: "998314",
       unit: "hrs",
       selling_price: "2500.5",
       cost_price: "1200",
@@ -166,27 +169,30 @@ describe("catalogue (SAL-CAT)", () => {
     const o = await newOrg();
     const gst18 = await taxCategory(o, "GST 18%");
     const early = await o.client.post(`/tax-categories/${gst18}/rates`, {
-      gst_rate: "12",
+      components: [{ code: "GST", rate: "12" }],
       effective_from: "2025-01-01",
     });
     expect(early.statusCode).toBe(422); // cannot slip a rate in before the latest one
     expectStatus(
-      await o.client.post(`/tax-categories/${gst18}/rates`, { gst_rate: "12", effective_from: "2027-01-01" }),
+      await o.client.post(`/tax-categories/${gst18}/rates`, {
+        components: [{ code: "GST", rate: "12" }],
+        effective_from: "2027-01-01",
+      }),
       201,
     );
     const cat = (body(await o.client.get("/tax-categories")).data as any[]).find((c) => c.id === gst18);
-    expect(cat.rates.map((r: any) => [r.gst_rate, r.effective_from, r.effective_to])).toEqual([
-      ["12.0000", "2027-01-01", null],
-      ["18.0000", "2025-09-22", "2027-01-01"],
+    expect(cat.rates.map((r: any) => [r.components, r.effective_from, r.effective_to])).toEqual([
+      [[{ code: "GST", rate: "12" }], "2027-01-01", null],
+      [[{ code: "GST", rate: "18" }], "2025-09-22", "2027-01-01"],
     ]);
 
-    const customer = await company(o, { state_code: "29" });
+    const customer = await company(o, { region_code: "29" });
     const line = { name: "Support", quantity: "1", unit_price: "1000", tax_category_id: gst18 };
     const now = await quote(o, { company_id: customer.id, items: [line] });
     const later = await quote(o, { company_id: customer.id, issue_date: "2027-01-05", items: [line] });
     expect(now.current.tax_total).toBe("180.00");
     expect(later.current.tax_total).toBe("120.00");
-    expect(later.current.items[0].gst_rate).toBe("12.0000");
+    expect(later.current.items[0].tax_rates).toEqual([{ code: "GST", rate: "12" }]);
   });
 
   it("SAL-PL-001 uses the customer's price list, falling back to the selling price", async () => {
@@ -195,14 +201,14 @@ describe("catalogue (SAL-CAT)", () => {
     const a = await product(o, {
       type: "goods",
       name: "Router",
-      hsn_sac: "85176290",
+      item_code: "85176290",
       selling_price: "1000",
       tax_category_id: gst18,
     });
     const b = await product(o, {
       type: "goods",
       name: "Cable",
-      hsn_sac: "8544",
+      item_code: "8544",
       selling_price: "50",
       tax_category_id: gst18,
     });
@@ -213,8 +219,8 @@ describe("catalogue (SAL-CAT)", () => {
       }),
       200,
     );
-    const dist = await company(o, { state_code: "29", price_list_id: list.id });
-    const retail = await company(o, { state_code: "29" });
+    const dist = await company(o, { region_code: "29", price_list_id: list.id });
+    const retail = await company(o, { region_code: "29" });
 
     expect(body(await o.client.get(`/products/${a.id}/price?company_id=${dist.id}`)).data).toMatchObject({
       unit_price: "900.0000",
@@ -248,21 +254,21 @@ describe("quotations (SAL-Q)", () => {
     const service = await product(o, {
       type: "service",
       name: "CRM rollout",
-      hsn_sac: "998314",
+      item_code: "998314",
       selling_price: "50000",
       tax_category_id: gst18,
     });
     const goods = await product(o, {
       type: "goods",
       name: "Barcode scanner",
-      hsn_sac: "84719000",
+      item_code: "84719000",
       selling_price: "1200",
       tax_category_id: gst5,
     });
     const customer = await company(o, {
       name: "Acme Retail",
-      gst_treatment: "registered",
-      gstin: gstin("29", "AABCA1234B"),
+      tax_status: "registered",
+      tax_id: gstin("29", "AABCA1234B"),
     });
     const contact = body(
       await o.client.post("/contacts", {
@@ -302,11 +308,18 @@ describe("quotations (SAL-Q)", () => {
     expect(q.issue_date).toBe("2026-12-14");
     expect(q.valid_until).toBe("2027-01-13");
     const v = q.current;
-    expect(v.place_of_supply).toBe("29");
-    expect(v.supplier).toMatchObject({ registered: true, state_code: "29" });
+    expect(v).toMatchObject({
+      currency: "INR",
+      exchange_rate: null,
+      tax_regime: "in_gst",
+      tax_treatment: "regular",
+      place_of_supply_region: "29",
+      place_of_supply_country: "IN",
+    });
+    expect(v.supplier).toMatchObject({ registered: true, region_code: "29" });
     expect(v.customer).toMatchObject({
       name: "Acme Retail",
-      gstin: gstin("29", "AABCA1234B"),
+      tax_id: gstin("29", "AABCA1234B"),
       contact: { name: "Asha" },
     });
     expect(
@@ -388,7 +401,7 @@ describe("quotations (SAL-Q)", () => {
       notes: "Delivery in 2 weeks",
     });
     expect(view.items[0]).not.toHaveProperty("tax_category_id");
-    expect(view.supply_type).toBe("regular");
+    expect(view).toMatchObject({ currency: "INR", tax_regime: "in_gst", tax_treatment: "regular" });
     const pdf = await anon.get(`/public/quotations/${token}/pdf`);
     expect(pdf.headers["content-type"]).toBe("application/pdf");
     env.clock.advance(60_000);
@@ -459,20 +472,20 @@ describe("quotations (SAL-Q)", () => {
   it("SAL-Q-002 inter-state IGST, round-off, expiry and revision that preserves the original version", async () => {
     const o = await newOrg();
     const gst18 = await taxCategory(o, "GST 18%");
-    const customer = await company(o, { gst_treatment: "registered", gstin: gstin("27", "AABCM1234C") });
+    const customer = await company(o, { tax_status: "registered", tax_id: gstin("27", "AABCM1234C") });
     const q = await quote(o, {
       company_id: customer.id,
       items: [
         {
           name: "Annual licence",
-          hsn_sac: "997331",
+          item_code: "997331",
           quantity: "1",
           unit_price: "999.99",
           tax_category_id: gst18,
         },
       ],
     });
-    expect(q.current.place_of_supply).toBe("27");
+    expect(q.current.place_of_supply_region).toBe("27");
     expect(q.current.tax_totals).toEqual([{ type: "IGST", rate: "18", amount: "180.00" }]);
     expect([
       q.current.taxable_total,
@@ -534,7 +547,7 @@ describe("quotations (SAL-Q)", () => {
 
   it("SAL-Q-003 charges no GST for an unregistered supplier, exempt lines or LUT exports; exports use IGST and place 96", async () => {
     const unregistered = await newOrg(false);
-    const c1 = await company(unregistered, { state_code: "29" });
+    const c1 = await company(unregistered, { region_code: "29" });
     const q1 = await quote(unregistered, {
       company_id: c1.id,
       items: [
@@ -550,7 +563,7 @@ describe("quotations (SAL-Q)", () => {
     expect([q1.current.tax_total, q1.current.grand_total]).toEqual(["0.00", "10000.00"]);
 
     const o = await newOrg();
-    const local = await company(o, { state_code: "29" });
+    const local = await company(o, { region_code: "29" });
     const exempt = await quote(o, {
       company_id: local.id,
       items: [
@@ -566,7 +579,8 @@ describe("quotations (SAL-Q)", () => {
     expect(exempt.current.items.map((i: any) => i.tax_total)).toEqual(["0.00", "180.00"]);
     expect(exempt.current.items[0].tax_category_name).toBe("Exempt");
 
-    const overseas = await company(o, { gst_treatment: "overseas", country: "US" });
+    // A customer outside India is an export; no separate "overseas" treatment is needed.
+    const overseas = await company(o, { country: "US", region_code: "CA" });
     const line = {
       name: "SaaS subscription",
       quantity: "12",
@@ -574,17 +588,28 @@ describe("quotations (SAL-Q)", () => {
       tax_category_id: await taxCategory(o, "GST 18%"),
     };
     const exp = await quote(o, { company_id: overseas.id, items: [line] });
-    expect([exp.current.supply_type, exp.current.place_of_supply]).toEqual(["export_with_payment", "96"]);
+    expect([
+      exp.current.tax_treatment,
+      exp.current.place_of_supply_region,
+      exp.current.place_of_supply_country,
+    ]).toEqual(["export_with_payment", "96", "US"]);
     expect(exp.current.tax_totals).toEqual([{ type: "IGST", rate: "18", amount: "216.00" }]);
-    const lut = await quote(o, { company_id: overseas.id, supply_type: "export_lut", items: [line] });
+    const lut = await quote(o, { company_id: overseas.id, tax_treatment: "export_lut", items: [line] });
     expect([lut.current.tax_total, lut.current.grand_total]).toEqual(["0.00", "1200.00"]);
     const wrong = await o.client.post("/quotations", {
       company_id: local.id,
-      supply_type: "export_lut",
+      tax_treatment: "export_lut",
       items: [line],
     });
     expect(wrong.statusCode).toBe(422);
-    expect(body(wrong).error!.details[0]!.field).toBe("supply_type");
+    expect(body(wrong).error!.details[0]!.field).toBe("tax_treatment");
+    // VAT treatments do not exist under India GST.
+    const vatOnly = await o.client.post("/quotations", {
+      company_id: local.id,
+      tax_treatment: "reverse_charge",
+      items: [line],
+    });
+    expect(body(vatOnly).error!.details[0]!.field).toBe("tax_treatment");
   });
 
   it("SAL-Q-004 enforces discount eligibility on lines and document discounts", async () => {
@@ -597,7 +622,7 @@ describe("quotations (SAL-Q)", () => {
       tax_category_id: gst18,
       discount_allowed: false,
     });
-    const customer = await company(o, { state_code: "29" });
+    const customer = await company(o, { region_code: "29" });
     const lineDisc = await o.client.post("/quotations", {
       company_id: customer.id,
       items: [{ product_id: fixed.id, quantity: "1", discount: { type: "percent", value: "5" } }],
@@ -641,7 +666,7 @@ describe("quotations (SAL-Q)", () => {
     const repA = await addMember(env.app, o, "sales_rep", "Quote Rep A");
     const repB = await addMember(env.app, o, "sales_rep", "Quote Rep B");
     const viewer = await addMember(env.app, o, "viewer", "Quote Viewer");
-    const cA = body(await repA.client.post("/companies", { name: "Rep A customer", state_code: "29" })).data;
+    const cA = body(await repA.client.post("/companies", { name: "Rep A customer", region_code: "29" })).data;
     const qa = body(
       await repA.client.post("/quotations", {
         company_id: cA.id,
@@ -679,7 +704,7 @@ describe("quotations (SAL-Q)", () => {
 
   it("SAL-Q-006 renders the quotation PDF from the version snapshot", async () => {
     const o = await newOrg();
-    const customer = await company(o, { gst_treatment: "registered", gstin: gstin("29", "AABCP1234D") });
+    const customer = await company(o, { tax_status: "registered", tax_id: gstin("29", "AABCP1234D") });
     const q = await quote(o, {
       company_id: customer.id,
       terms: "Payment within 15 days.",
@@ -710,7 +735,7 @@ describe("quotations (SAL-Q)", () => {
 describe("quotation preview (SAL-Q-007)", () => {
   it("SAL-Q-007 previews totals with the same engine as saving, without creating anything", async () => {
     const o = await newOrg();
-    const customer = await company(o, { gst_treatment: "registered", gstin: gstin("27", "AABCQ1234E") });
+    const customer = await company(o, { tax_status: "registered", tax_id: gstin("27", "AABCQ1234E") });
     const items = [
       {
         name: "Licence",
@@ -726,7 +751,11 @@ describe("quotation preview (SAL-Q-007)", () => {
     });
     expectStatus(preview, 200);
     const p = body(preview).data;
-    expect([p.place_of_supply, p.supply_type, p.supplier_registered]).toEqual(["27", "regular", true]);
+    expect([p.place_of_supply_region, p.tax_treatment, p.supplier_registered]).toEqual([
+      "27",
+      "regular",
+      true,
+    ]);
     expect(body(await o.client.get("/quotations")).data).toEqual([]);
     const saved = await quote(o, {
       company_id: customer.id,
@@ -752,7 +781,7 @@ describe("quotation preview (SAL-Q-007)", () => {
 describe("sales orders (SAL-SO)", () => {
   it("SAL-SO-001 scenario 3: accepted quotation -> sales order with the accepted amounts, statuses and history", async () => {
     const o = await newOrg();
-    const customer = await company(o, { state_code: "29" });
+    const customer = await company(o, { region_code: "29" });
     const q = await quote(o, {
       company_id: customer.id,
       items: [
@@ -823,7 +852,7 @@ describe("sales orders (SAL-SO)", () => {
 
   it("SAL-SO-002 a cancelled order frees the quotation; sales orders respect settings and scope", async () => {
     const o = await newOrg();
-    const customer = await company(o, { state_code: "29" });
+    const customer = await company(o, { region_code: "29" });
     const q = await quote(o, {
       company_id: customer.id,
       items: [
@@ -880,11 +909,11 @@ describe("sales reports (SAL-RPT)", () => {
     const p = await product(o, {
       type: "service",
       name: "Audit",
-      hsn_sac: "998222",
+      item_code: "998222",
       selling_price: "10000",
       tax_category_id: gst18,
     });
-    const customer = await company(o, { state_code: "29" });
+    const customer = await company(o, { region_code: "29" });
     const mk = async () =>
       quote(o, { company_id: customer.id, items: [{ product_id: p.id, quantity: "1" }] });
     const a = await mk();
@@ -898,15 +927,25 @@ describe("sales reports (SAL-RPT)", () => {
     const rr = await o.client.get("/reports/sales?from=2026-12-01&to=2026-12-31");
     expectStatus(rr, 200);
     const r = body(rr).data;
+    // Values are reported per document currency, never converted or added across currencies.
+    const inr = (value: string) => [{ currency: "INR", value }];
+    expect(r.base_currency).toBe("INR");
     expect(r.quotations).toEqual([
-      { status: "accepted", count: 1, value: "11800.00" },
-      { status: "draft", count: 1, value: "11800.00" },
-      { status: "rejected", count: 1, value: "11800.00" },
+      { status: "accepted", count: 1, values: inr("11800.00") },
+      { status: "draft", count: 1, values: inr("11800.00") },
+      { status: "rejected", count: 1, values: inr("11800.00") },
     ]);
     expect(r.win_rate_percent).toBe("50.0");
-    expect(r.sales_orders).toEqual([{ status: "confirmed", count: 1, value: "11800.00" }]);
+    expect(r.sales_orders).toEqual([{ status: "confirmed", count: 1, values: inr("11800.00") }]);
     expect(r.top_products).toEqual([
-      { product_id: p.id, name: "Audit", quantity: "1.0000", taxable_value: "10000.00", quotations: 1 },
+      {
+        product_id: p.id,
+        name: "Audit",
+        currency: "INR",
+        quantity: "1.0000",
+        taxable_value: "10000.00",
+        quotations: 1,
+      },
     ]);
     expect(r.by_salesperson).toHaveLength(1);
     expect((await o.client.get("/reports/sales?from=2026-12-31&to=2026-12-01")).statusCode).toBe(422);

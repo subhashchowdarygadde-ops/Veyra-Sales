@@ -3,6 +3,7 @@ import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { ok, requireTenant } from "../../../shared/http.js";
 import { toCsv } from "../../crm/index.js";
+import { CurrencyCode, ItemCode, NumberPattern, TaxHeaderFields } from "../../sales/index.js";
 import type { CreditNoteService } from "../application/credit-note-service.js";
 import type { InvoiceService } from "../application/invoice-service.js";
 import type { PaymentService } from "../application/payment-service.js";
@@ -43,15 +44,16 @@ const Dec = z
   .string()
   .trim()
   .regex(/^\d{1,14}(\.\d{1,4})?$/, "Enter a number such as 1250.00");
+// Up to 3 decimals (KWD, BHD, OMR); the service checks the currency's own precision.
 const Money = z
   .string()
   .trim()
-  .regex(/^\d{1,14}(\.\d{1,2})?$/, "Enter an amount such as 1250.00");
+  .regex(/^\d{1,14}(\.\d{1,3})?$/, "Enter an amount such as 1250.00");
 const DateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 const Discount = z.object({ type: z.enum(["percent", "amount"]), value: Dec }).strict();
 const Email = z.string().trim().toLowerCase().email().max(254);
 const Token = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{20,100}$/) });
-const Method = z.enum(["bank_transfer", "upi", "cash", "cheque", "card", "other"]);
+const Method = z.enum(["bank_transfer", "upi", "cash", "cheque", "card", "direct_debit", "online", "other"]);
 const Limit = z.coerce.number().int().min(1).max(100).default(25);
 
 const LineFields = z
@@ -59,12 +61,7 @@ const LineFields = z
     product_id: Id.nullish(),
     name: text(200).optional(),
     description: optText(2000),
-    hsn_sac: z
-      .string()
-      .trim()
-      .regex(/^[0-9]{4,8}$/, "HSN/SAC codes are 4 to 8 digits")
-      .nullish()
-      .or(z.literal("").transform(() => null)),
+    item_code: ItemCode,
     unit: z
       .string()
       .trim()
@@ -88,13 +85,7 @@ const InvoiceFields = {
   due_date: DateOnly.optional(),
   customer_po_number: optText(60),
   prices_include_tax: z.boolean().optional(),
-  supply_type: z
-    .enum(["regular", "sez_with_payment", "sez_lut", "export_with_payment", "export_lut"])
-    .optional(),
-  place_of_supply: z
-    .string()
-    .regex(/^[0-9]{2}$/)
-    .nullish(),
+  ...TaxHeaderFields,
   reverse_charge: z.boolean().optional(),
   document_discount: Discount.nullish(),
   terms: optText(10000),
@@ -412,6 +403,7 @@ export const billingRoutes: FastifyPluginAsync<BillingRouteDeps> = async (app, d
             company_id: Id,
             payment_date: DateOnly.optional(),
             amount: Money,
+            currency: CurrencyCode.optional(),
             method: Method,
             reference: optText(100),
             notes: optText(2000),
@@ -452,6 +444,7 @@ export const billingRoutes: FastifyPluginAsync<BillingRouteDeps> = async (app, d
         querystring: z.object({
           as_of: DateOnly.optional(),
           company_id: Id.optional(),
+          currency: CurrencyCode.optional(),
           format: z.enum(["json", "csv"]).default("json"),
         }),
       },
@@ -464,6 +457,7 @@ export const billingRoutes: FastifyPluginAsync<BillingRouteDeps> = async (app, d
           toCsv(
             [
               "company_name",
+              "currency",
               "open_invoices",
               "current",
               "1_30",
@@ -490,6 +484,7 @@ export const billingRoutes: FastifyPluginAsync<BillingRouteDeps> = async (app, d
         querystring: z.object({
           from: DateOnly.optional(),
           to: DateOnly.optional(),
+          currency: CurrencyCode.optional(),
           format: z.enum(["json", "csv", "pdf"]).default("json"),
         }),
       },
@@ -497,7 +492,7 @@ export const billingRoutes: FastifyPluginAsync<BillingRouteDeps> = async (app, d
     async (req, reply) => {
       const ctx = requireTenant(req);
       const data = await deps.receivables.statement(ctx, req.params.id, req.query);
-      const base = `statement-${data.customer.name.replace(/[^A-Za-z0-9]+/g, "-")}-${data.from}-${data.to}`;
+      const base = `statement-${data.customer.name.replace(/[^A-Za-z0-9]+/g, "-")}-${data.currency}-${data.from}-${data.to}`;
       if (req.query.format === "csv")
         return sendCsv(
           reply,
@@ -521,11 +516,7 @@ export const billingRoutes: FastifyPluginAsync<BillingRouteDeps> = async (app, d
         const settings = await deps.settings.get(ctx);
         return sendPdf(
           reply,
-          await renderStatementPdf(data as unknown as StatementData, {
-            ...settings,
-            fy_start_month: 4,
-            timezone: "",
-          }),
+          await renderStatementPdf(data as unknown as StatementData, settings),
           `${base}.pdf`,
           true,
         );
@@ -577,7 +568,16 @@ export const billingRoutes: FastifyPluginAsync<BillingRouteDeps> = async (app, d
               .regex(/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/, "Upload a PNG or JPEG image")
               .max(300_000, "The logo must be under about 200 KB")
               .nullish(),
-            round_off_to_rupee: z.boolean().optional(),
+            round_off_to_whole: z.boolean().optional(),
+            number_pattern: NumberPattern.optional(),
+            show_amount_in_words: z.boolean().optional(),
+            late_fee_type: z.enum(["none", "fixed", "percent"]).optional(),
+            late_fee_value: z
+              .string()
+              .trim()
+              .regex(/^\d{1,12}(\.\d{1,4})?$/, "Enter a number such as 500 or 1.5")
+              .nullish(),
+            late_fee_period_days: z.number().int().min(1).max(365).nullish(),
             reminders_enabled: z.boolean().optional(),
             reminder_offsets: z.array(z.number().int().min(-30).max(365)).max(10).optional(),
           })

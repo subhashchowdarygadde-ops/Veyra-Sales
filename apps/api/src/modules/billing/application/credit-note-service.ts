@@ -33,7 +33,14 @@ import {
   recordDocEvent,
   type ResolvedLine,
 } from "../../sales/index.js";
-import { invalidTransition, loadBillingSettings, loadInvoice, money2 } from "./billing-common.js";
+import {
+  amountIn,
+  invalidTransition,
+  loadBillingSettings,
+  loadInvoice,
+  moneyIn,
+  numbering,
+} from "./billing-common.js";
 import { allocateToInvoices, type RefundInput } from "./payment-service.js";
 
 /**
@@ -64,7 +71,8 @@ export interface CreditNoteInput {
 
 const CN_COLUMNS = `cn.id, cn.number, cn.status, cn.invoice_id, i.number AS invoice_number, i.issue_date AS invoice_date,
   cn.company_id, co.name AS company_name, cn.owner_member_id, cn.issue_date, cn.reason, cn.reason_note, cn.currency,
-  cn.supply_type, cn.place_of_supply, cn.supplier, cn.customer, cn.round_off_enabled, cn.taxable_total::text,
+  cn.exchange_rate::text AS exchange_rate, cn.tax_regime, cn.tax_treatment, cn.place_of_supply_region,
+  cn.place_of_supply_country, cn.sales_tax_rate_id, cn.supplier, cn.customer, cn.round_off_enabled, cn.taxable_total::text,
   cn.tax_totals, cn.tax_total::text, cn.round_off::text, cn.grand_total::text, cn.amount_applied::text,
   cn.amount_refunded::text, cn.remaining::text, cn.issued_at, cn.voided_at, cn.void_reason, cn.created_at`;
 const CN_FROM =
@@ -198,6 +206,7 @@ export class CreditNoteService {
       assertReadable(owners, inv.owner_member_id, "Invoice");
       const items = await loadItems(tx, { invoice_id: invoiceId });
       const credited = await creditedSoFar(tx, invoiceId);
+      const money = (d: Decimal) => amountIn(d, inv.currency);
       return items.map((it) => {
         const done = credited.get(it.id)?.taxable ?? new Decimal(0);
         return {
@@ -207,9 +216,10 @@ export class CreditNoteService {
           quantity: it.quantity,
           unit: it.unit,
           taxable: it.taxable,
-          gst_rate: it.gst_rate,
-          credited: done.toFixed(2),
-          creditable: new Decimal(it.taxable).minus(done).toFixed(2),
+          currency: inv.currency,
+          tax_rates: it.tax_rates,
+          credited: money(done),
+          creditable: money(new Decimal(it.taxable).minus(done)),
         };
       });
     });
@@ -218,11 +228,13 @@ export class CreditNoteService {
   /** Compute the lines and totals of a credit note against the invoice as it stands now. */
   private async compute(
     tx: Tx,
-    invoice: { id: string; round_off_enabled: boolean },
+    invoice: { id: string; round_off_enabled: boolean; currency: string },
     requests: CreditLineRequest[] | undefined,
     excludeId?: string,
   ) {
     const items = await loadItems(tx, { invoice_id: invoice.id });
+    const currency = getCurrency(invoice.currency);
+    const money = (d: Decimal) => amountIn(d, invoice.currency);
     const byId = new Map(items.map((it) => [it.id as string, it]));
     const credited = await creditedSoFar(tx, invoice.id, excludeId);
     const remainingOf = (it: { id: string; taxable: string }) =>
@@ -255,7 +267,7 @@ export class CreditNoteService {
         let amount: Decimal;
         let quantity: string;
         if (r.amount !== undefined) {
-          amount = new Decimal(money2(r.amount, `lines.${i}.amount`));
+          amount = new Decimal(moneyIn(r.amount, `lines.${i}.amount`, invoice.currency));
           quantity = r.quantity ?? (amount.equals(it.taxable) ? it.quantity : "1");
         } else if (r.quantity !== undefined) {
           const q = new Decimal(r.quantity);
@@ -266,7 +278,7 @@ export class CreditNoteService {
           amount = new Decimal(it.taxable)
             .times(q)
             .dividedBy(it.quantity)
-            .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+            .toDecimalPlaces(currency.minorUnits, Decimal.ROUND_HALF_UP);
           quantity = q.toString();
         } else
           throw validation("Enter an amount or a quantity", [
@@ -278,20 +290,20 @@ export class CreditNoteService {
     let totals;
     try {
       totals = calculateCreditNote({
-        currency: getCurrency("INR"),
+        currency,
         roundOffToWhole: invoice.round_off_enabled,
         lines: wanted.map((w) => {
           const done = credited.get(w.item.id);
           return {
-            taxable: w.amount.toFixed(2),
+            taxable: money(w.amount),
             source: { taxable: w.item.taxable, taxes: w.item.taxes },
             alreadyCredited: {
-              taxable: done ? done.taxable.toFixed(2) : "0",
+              taxable: done ? money(done.taxable) : "0",
               taxes: done
                 ? [...done.taxes.values()].map((t) => ({
                     type: t.type,
                     rate: t.rate,
-                    amount: t.sum.toFixed(2),
+                    amount: money(t.sum),
                   }))
                 : [],
             },
@@ -317,15 +329,16 @@ export class CreditNoteService {
       product_id: w.item.product_id,
       name: w.item.name,
       description: w.item.description,
-      hsn_sac: w.item.hsn_sac,
+      item_code: w.item.item_code,
       unit: w.item.unit,
       quantity: new Decimal(w.quantity).toString(),
       unit_price: w.amount.dividedBy(w.quantity).toDecimalPlaces(4, Decimal.ROUND_HALF_UP).toFixed(4),
       discount: null,
       tax_category_id: w.item.tax_category_id,
       tax_category_name: w.item.tax_category_name,
-      gst_rate: w.item.gst_rate,
-      cess_rate: w.item.cess_rate,
+      // Credit notes follow the invoice line's stored taxes; the kind is not used to compute them.
+      tax_kind: (w.item.tax_rates as unknown[]).length ? "taxable" : "zero_rated",
+      tax_rates: w.item.tax_rates,
       price_source: "manual",
       discount_allowed: true,
       source_item_id: w.item.id,
@@ -353,9 +366,10 @@ export class CreditNoteService {
       const id = newId();
       await tx.query(
         `INSERT INTO credit_notes (id, organization_id, status, invoice_id, company_id, owner_member_id, issue_date, reason,
-           reason_note, supply_type, place_of_supply, supplier, customer, round_off_enabled, taxable_total, tax_totals,
+           reason_note, currency, exchange_rate, tax_regime, tax_treatment, place_of_supply_region, place_of_supply_country,
+           sales_tax_rate_id, supplier, customer, round_off_enabled, taxable_total, tax_totals,
            tax_total, round_off, grand_total, remaining, created_at, created_by, updated_by)
-         VALUES ($1,$2,'draft',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$18,$19,$20,$20)`,
+         VALUES ($1,$2,'draft',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$23,$24,$25,$25)`,
         [
           id,
           ctx.orgId,
@@ -365,8 +379,13 @@ export class CreditNoteService {
           issueDate,
           input.reason,
           input.reason_note ?? null,
-          inv.supply_type,
-          inv.place_of_supply,
+          inv.currency,
+          inv.exchange_rate,
+          inv.tax_regime,
+          inv.tax_treatment,
+          inv.place_of_supply_region,
+          inv.place_of_supply_country,
+          inv.sales_tax_rate_id,
           JSON.stringify(inv.supplier),
           JSON.stringify(inv.customer),
           inv.round_off_enabled,
@@ -438,6 +457,7 @@ export class CreditNoteService {
         settings.credit_note_prefix,
         cn.issue_date,
         settings.fy_start_month,
+        numbering(settings),
       );
       await tx.query(
         `UPDATE credit_notes SET status = 'issued', number = $2, financial_year = $3, issued_at = $4, taxable_total = $5,
@@ -470,7 +490,7 @@ export class CreditNoteService {
         event: "credit_note_issued",
         actorType: "user",
         actorId: ctx.userId,
-        note: `${number} for ${totals.grandTotal} (${cn.reason})`,
+        note: `${number} for ${cn.currency} ${totals.grandTotal} (${cn.reason})`,
         at: now,
       });
       let applied = new Decimal(0);
@@ -480,23 +500,28 @@ export class CreditNoteService {
         applied = await allocateToInvoices(
           tx,
           ctx,
-          { kind: "credit_note", id, number },
+          { kind: "credit_note", id, number, currency: cn.currency },
           cn.company_id,
           new Decimal(totals.grandTotal),
-          [{ invoice_id: inv.id, amount: amount.toFixed(2) }],
+          [{ invoice_id: inv.id, amount: amountIn(amount, cn.currency) }],
           cn.issue_date,
           now,
         );
         await tx.query(
           "UPDATE credit_notes SET amount_applied = $2, remaining = grand_total - $2 WHERE id = $1",
-          [id, applied.toFixed(2)],
+          [id, amountIn(applied, cn.currency)],
         );
       }
       await writeAudit(tx, ctx, {
         action: "credit_note.issued",
         entityType: "credit_note",
         entityId: id,
-        changes: { number, invoice_id: inv.id, grand_total: totals.grandTotal, applied: applied.toFixed(2) },
+        changes: {
+          number,
+          invoice_id: inv.id,
+          grand_total: totals.grandTotal,
+          applied: amountIn(applied, cn.currency),
+        },
       });
       await enqueueEvent(tx, ctx, {
         type: "credit_note.issued",
@@ -507,7 +532,7 @@ export class CreditNoteService {
           number,
           invoice_id: inv.id,
           grand_total: totals.grandTotal,
-          currency: "INR",
+          currency: cn.currency,
         },
       });
       return this.detail(tx, id);
@@ -525,7 +550,7 @@ export class CreditNoteService {
       const applied = await allocateToInvoices(
         tx,
         ctx,
-        { kind: "credit_note", id, number: cn.number },
+        { kind: "credit_note", id, number: cn.number, currency: cn.currency },
         cn.company_id,
         new Decimal(cn.remaining),
         allocations,
@@ -534,7 +559,7 @@ export class CreditNoteService {
       );
       await tx.query(
         "UPDATE credit_notes SET amount_applied = amount_applied + $2, remaining = remaining - $2 WHERE id = $1",
-        [id, applied.toFixed(2)],
+        [id, amountIn(applied, cn.currency)],
       );
       await recordDocEvent(tx, ctx.orgId, {
         documentType: "credit_note",
@@ -542,7 +567,7 @@ export class CreditNoteService {
         event: "applied",
         actorType: "user",
         actorId: ctx.userId,
-        note: `${applied.toFixed(2)} applied`,
+        note: `${cn.currency} ${amountIn(applied, cn.currency)} applied`,
         at: now,
       });
       await writeAudit(tx, ctx, {
@@ -562,13 +587,13 @@ export class CreditNoteService {
         const { cn, grants } = await this.readable(tx, ctx, id, true);
         grants.require("payment:reverse");
         if (cn.status !== "issued") throw invalidTransition("Only an issued credit note can be refunded");
-        const amount = new Decimal(money2(input.amount, "amount"));
+        const amount = new Decimal(moneyIn(input.amount, "amount", cn.currency));
         if (amount.greaterThan(cn.remaining))
           throw validation("More than the remaining credit", [
             {
               field: "amount",
               code: "exceeds_available",
-              message: `Only ${new Decimal(cn.remaining).toFixed(2)} remains`,
+              message: `Only ${cn.currency} ${cn.remaining} remains`,
             },
           ]);
         const now = this.clock.now();
@@ -591,7 +616,7 @@ export class CreditNoteService {
             cn.company_id,
             id,
             refundDate,
-            amount.toFixed(2),
+            amountIn(amount, cn.currency),
             input.method,
             input.reference ?? null,
             input.reason,
@@ -601,7 +626,7 @@ export class CreditNoteService {
         );
         await tx.query(
           "UPDATE credit_notes SET amount_refunded = amount_refunded + $2, remaining = remaining - $2 WHERE id = $1",
-          [id, amount.toFixed(2)],
+          [id, amountIn(amount, cn.currency)],
         );
         await recordDocEvent(tx, ctx.orgId, {
           documentType: "credit_note",
@@ -609,7 +634,7 @@ export class CreditNoteService {
           event: "refunded",
           actorType: "user",
           actorId: ctx.userId,
-          note: `${amount.toFixed(2)} refunded: ${input.reason}`,
+          note: `${cn.currency} ${amountIn(amount, cn.currency)} refunded: ${input.reason}`,
           at: now,
         });
         await writeAudit(tx, ctx, {
@@ -617,7 +642,7 @@ export class CreditNoteService {
           entityType: "credit_note",
           entityId: id,
           reason: input.reason,
-          changes: { amount: amount.toFixed(2), method: input.method },
+          changes: { amount: amountIn(amount, cn.currency), currency: cn.currency, method: input.method },
         });
         return this.detail(tx, id);
       }),

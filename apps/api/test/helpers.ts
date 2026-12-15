@@ -95,23 +95,28 @@ export const uniqueEmail = (prefix: string) =>
 
 export const PASSWORD = "correct-horse-battery";
 
-/** Sign up a user and create an organization; returns the logged-in client and ids. */
-export async function ownerWithOrg(app: FastifyInstance, slug: string) {
+/**
+ * Sign up a user and create an organization; returns the logged-in client and ids.
+ * The organization is in India unless `org` says otherwise (country, tax_regime, ...).
+ */
+export async function ownerWithOrg(app: FastifyInstance, slug: string, org: Record<string, unknown> = {}) {
   const client = new Client(app);
   const email = uniqueEmail(slug);
   const signup = await client.post("/auth/signup", { email, name: `Owner ${slug}`, password: PASSWORD });
   if (signup.statusCode !== 201) throw new Error(`signup failed: ${signup.body}`);
-  const org = await client.post("/organizations", {
+  const created = await client.post("/organizations", {
     slug,
     legal_name: `${slug} Pvt Ltd`,
     display_name: slug,
+    country: "IN",
+    ...org,
   });
-  if (org.statusCode !== 201) throw new Error(`org failed: ${org.body}`);
+  if (created.statusCode !== 201) throw new Error(`org failed: ${created.body}`);
   const roles = json<{ data: { id: string; key: string }[] }>(await client.get("/roles")).data;
   return {
     client,
     email,
-    orgId: json<{ data: { id: string } }>(org).data.id,
+    orgId: json<{ data: { id: string } }>(created).data.id,
     roles: Object.fromEntries(roles.map((r) => [r.key, r.id])),
   };
 }

@@ -56,6 +56,9 @@ importers:
       '@node-rs/argon2':
         specifier: ^2.2.2
         version: 2.2.2
+      '@veyra-sales/country-packs':
+        specifier: workspace:*
+        version: link:../../packages/country-packs
       '@veyra-sales/money':
         specifier: workspace:*
         version: link:../../packages/money

@@ -79,7 +79,7 @@ export class DealItemService {
             ]);
           name ??= product.name;
           description ??= product.description;
-          unitPrice ??= (await priceFor(tx, deal.company_id, it.product_id)).unit_price;
+          unitPrice ??= (await priceFor(tx, deal.company_id, it.product_id, deal.currency))?.unit_price;
         }
         if (!name)
           throw validation("Enter a name", [

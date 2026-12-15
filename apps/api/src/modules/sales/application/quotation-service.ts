@@ -28,8 +28,12 @@ import {
   totalsColumns,
   type BuiltDocument,
   type Discount,
-  type DocSupplyType,
   type LineDraft,
+  type TaxHeaderInput,
+  mergeTaxHeader,
+  TAX_HEADER_INSERT,
+  taxHeaderColumns,
+  taxHeaderValues,
 } from "./document-builder.js";
 import { addDays, docEvents, loadSettings, nextDocumentNumber, recordDocEvent } from "./sales-common.js";
 
@@ -42,7 +46,7 @@ import { addDays, docEvents, loadSettings, nextDocumentNumber, recordDocEvent } 
  * "Expired" is derived, never stored: a sent quotation whose valid_until is before today (in the
  * organization's timezone). Expired quotations cannot be accepted; they can be revised.
  */
-export interface QuotationInput {
+export interface QuotationInput extends TaxHeaderInput {
   company_id?: string;
   contact_id?: string | null;
   deal_id?: string | null;
@@ -50,8 +54,6 @@ export interface QuotationInput {
   issue_date?: string;
   valid_until?: string;
   prices_include_tax?: boolean;
-  supply_type?: DocSupplyType;
-  place_of_supply?: string | null;
   document_discount?: Discount | null;
   terms?: string | null;
   notes?: string | null;
@@ -86,8 +88,8 @@ const QUOTE_COLUMNS = `q.id, q.number, q.company_id, co.name AS company_name, q.
 const QUOTE_FROM = `quotations q JOIN quotation_versions v ON v.id = q.current_version_id
   JOIN companies co ON co.id = q.company_id LEFT JOIN deals d ON d.id = q.deal_id`;
 
-const VERSION_COLUMNS = `v.id, v.version, v.issue_date, v.valid_until, v.currency, v.prices_include_tax, v.supply_type,
-  v.place_of_supply, v.supplier, v.customer, v.document_discount_type, v.document_discount_value::text,
+const VERSION_COLUMNS = `v.id, v.version, v.issue_date, v.valid_until, v.prices_include_tax, ${taxHeaderColumns("v")},
+  v.supplier, v.customer, v.document_discount_type, v.document_discount_value::text,
   v.round_off_enabled, v.subtotal::text, v.discount_total::text, v.taxable_total::text, v.tax_totals, v.tax_total::text,
   v.round_off::text, v.grand_total::text, v.terms, v.notes, v.locked_at, v.created_at, v.created_by`;
 
@@ -234,11 +236,11 @@ export class QuotationService {
     const versionId = newId();
     const t = totalsColumns(built);
     await tx.query(
-      `INSERT INTO quotation_versions (id, organization_id, quotation_id, version, issue_date, valid_until, currency,
-         prices_include_tax, supply_type, place_of_supply, supplier, customer, document_discount_type, document_discount_value,
+      `INSERT INTO quotation_versions (id, organization_id, quotation_id, version, issue_date, valid_until,
+         prices_include_tax, supplier, customer, document_discount_type, document_discount_value,
          round_off_enabled, subtotal, discount_total, taxable_total, tax_totals, tax_total, round_off, grand_total, terms, notes,
-         created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,'INR',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+         created_by, ${TAX_HEADER_INSERT})
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)`,
       [
         versionId,
         ctx.orgId,
@@ -247,8 +249,6 @@ export class QuotationService {
         input.issue_date,
         input.valid_until,
         input.prices_include_tax ?? false,
-        t.supply_type,
-        t.place_of_supply,
         t.supplier,
         t.customer,
         input.document_discount?.type ?? null,
@@ -264,6 +264,7 @@ export class QuotationService {
         input.terms ?? null,
         input.notes ?? null,
         ctx.userId,
+        ...taxHeaderValues(built),
       ],
     );
     await insertItems(tx, ctx.orgId, { quotation_version_id: versionId }, built.lines, built.totals.lines);
@@ -299,8 +300,7 @@ export class QuotationService {
         contact_id: input.contact_id,
         issue_date: issueDate,
         prices_include_tax: input.prices_include_tax ?? false,
-        supply_type: input.supply_type,
-        place_of_supply: input.place_of_supply,
+        ...mergeTaxHeader({}, input, false),
         document_discount: input.document_discount,
         round_off: roundOff,
       },
@@ -317,12 +317,18 @@ export class QuotationService {
       const grants = await loadGrants(tx, ctx.memberId);
       grants.require("quotation:write");
       const { settings, issueDate, validUntil } = await this.resolveDates(tx, ctx, input);
-      const built = await this.build(tx, input, issueDate, settings.round_off_to_rupee, input.items);
+      const built = await this.build(tx, input, issueDate, settings.round_off_to_whole, input.items);
       return {
         issue_date: issueDate,
         valid_until: validUntil,
-        supply_type: built.supply_type,
-        place_of_supply: built.place_of_supply,
+        currency: built.currency,
+        exchange_rate: built.exchange_rate,
+        tax_regime: built.tax_regime,
+        tax_treatment: built.tax_treatment,
+        place_of_supply_region: built.place_of_supply_region,
+        place_of_supply_country: built.place_of_supply_country,
+        sales_tax_rate_id: built.sales_tax_rate_id,
+        tax_notes: built.tax_notes,
         supplier_registered: built.supplier.registered,
         lines: built.lines.map((l, i) => ({ ...l, ...built.totals.lines[i]! })),
         totals: built.totals,
@@ -391,7 +397,7 @@ export class QuotationService {
         tx,
         input as QuotationInput & { company_id: string },
         issueDate,
-        settings.round_off_to_rupee,
+        settings.round_off_to_whole,
         items ?? [],
       );
       const id = newId();
@@ -402,6 +408,7 @@ export class QuotationService {
         settings.quotation_prefix,
         issueDate,
         settings.fy_start_month,
+        { pattern: settings.number_pattern, maxLength: settings.number_max_length },
       );
       const now = this.clock.now();
       await tx.query(
@@ -428,7 +435,7 @@ export class QuotationService {
           issue_date: issueDate,
           valid_until: validUntil,
           terms: input.terms !== undefined ? input.terms : settings.default_terms,
-          round_off: settings.round_off_to_rupee,
+          round_off: settings.round_off_to_whole,
         },
         built,
       );
@@ -464,7 +471,7 @@ export class QuotationService {
           company_id: input.company_id,
           deal_id: input.deal_id ?? null,
           grand_total: built.totals.grandTotal,
-          currency: "INR",
+          currency: built.currency,
         },
       });
       return this.getIn(tx, id);
@@ -506,9 +513,7 @@ export class QuotationService {
         issue_date: patch.issue_date ?? current.issue_date,
         valid_until: patch.valid_until ?? current.valid_until,
         prices_include_tax: patch.prices_include_tax ?? current.prices_include_tax,
-        supply_type: patch.supply_type ?? current.supply_type,
-        place_of_supply:
-          patch.place_of_supply !== undefined ? patch.place_of_supply : current.place_of_supply,
+        ...mergeTaxHeader(current, patch, Boolean(patch.company_id && patch.company_id !== q.company_id)),
         document_discount:
           patch.document_discount !== undefined
             ? patch.document_discount
@@ -518,11 +523,6 @@ export class QuotationService {
         terms: patch.terms !== undefined ? patch.terms : current.terms,
         notes: patch.notes !== undefined ? patch.notes : current.notes,
       };
-      // A changed customer re-derives the place of supply and supply type unless given explicitly.
-      if (patch.company_id && patch.company_id !== q.company_id) {
-        if (patch.place_of_supply === undefined) merged.place_of_supply = null;
-        if (patch.supply_type === undefined) merged.supply_type = undefined;
-      }
       if (merged.valid_until! < merged.issue_date!)
         throw validation("Valid until must be on or after the issue date", [
           {
@@ -536,18 +536,19 @@ export class QuotationService {
       await tx.query("DELETE FROM document_items WHERE quotation_version_id = $1", [current.id]);
       const t = totalsColumns(built);
       await tx.query(
-        `UPDATE quotation_versions SET issue_date = $2, valid_until = $3, prices_include_tax = $4, supply_type = $5,
-           place_of_supply = $6, supplier = $7, customer = $8, document_discount_type = $9, document_discount_value = $10,
+        `UPDATE quotation_versions SET issue_date = $2, valid_until = $3, prices_include_tax = $4, currency = $5,
+           tax_regime = $6, supplier = $7, customer = $8, document_discount_type = $9, document_discount_value = $10,
            subtotal = $11, discount_total = $12, taxable_total = $13, tax_totals = $14, tax_total = $15, round_off = $16,
-           grand_total = $17, terms = $18, notes = $19
+           grand_total = $17, terms = $18, notes = $19, exchange_rate = $20, tax_treatment = $21,
+           place_of_supply_region = $22, place_of_supply_country = $23, sales_tax_rate_id = $24
          WHERE id = $1`,
         [
           current.id,
           merged.issue_date,
           merged.valid_until,
           merged.prices_include_tax,
-          t.supply_type,
-          t.place_of_supply,
+          t.currency,
+          t.tax_regime,
           t.supplier,
           t.customer,
           merged.document_discount?.type ?? null,
@@ -561,6 +562,11 @@ export class QuotationService {
           t.grand_total,
           merged.terms ?? null,
           merged.notes ?? null,
+          t.exchange_rate,
+          t.tax_treatment,
+          t.place_of_supply_region,
+          t.place_of_supply_country,
+          t.sales_tax_rate_id,
         ],
       );
       await insertItems(tx, ctx.orgId, { quotation_version_id: current.id }, built.lines, built.totals.lines);
@@ -661,7 +667,14 @@ export class QuotationService {
   private async queueEmail(
     tx: Tx,
     ctx: RequestContext,
-    q: { id: string; number: string; grand_total: string; valid_until: string; company_name: string },
+    q: {
+      id: string;
+      number: string;
+      currency: string;
+      grand_total: string;
+      valid_until: string;
+      company_name: string;
+    },
     email: NonNullable<SendInput["email"]>,
     shareUrl: string,
   ) {
@@ -676,7 +689,7 @@ export class QuotationService {
       email.message?.trim() || `Please find our quotation ${q.number} below.`,
       "",
       `Quotation: ${q.number}`,
-      `Total: INR ${q.grand_total}`,
+      `Total: ${q.currency} ${q.grand_total}`,
       `Valid until: ${q.valid_until}`,
       "",
       `View, download and accept the quotation: ${shareUrl}`,
@@ -739,8 +752,7 @@ export class QuotationService {
         company_id: q.company_id,
         contact_id: q.contact_id,
         prices_include_tax: current.prices_include_tax,
-        supply_type: current.supply_type,
-        place_of_supply: current.place_of_supply,
+        ...mergeTaxHeader(current, {}, false),
         document_discount: current.document_discount_type
           ? { type: current.document_discount_type, value: current.document_discount_value }
           : null,
@@ -919,9 +931,12 @@ export class QuotationService {
         issue_date: v.issue_date,
         valid_until: v.valid_until,
         currency: v.currency,
+        exchange_rate: v.exchange_rate,
         prices_include_tax: v.prices_include_tax,
-        supply_type: v.supply_type,
-        place_of_supply: v.place_of_supply,
+        tax_regime: v.tax_regime,
+        tax_treatment: v.tax_treatment,
+        place_of_supply_region: v.place_of_supply_region,
+        place_of_supply_country: v.place_of_supply_country,
         supplier: v.supplier,
         customer: v.customer,
         items: v.items.map(

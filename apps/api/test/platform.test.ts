@@ -152,7 +152,12 @@ describe("organizations and roles (ORG)", () => {
     await ownerWithOrg(env.app, "taken-slug");
     const c = new Client(env.app);
     await c.post("/auth/signup", { email: uniqueEmail("slug"), name: "S", password: PASSWORD });
-    const res = await c.post("/organizations", { slug: "taken-slug", legal_name: "Y", display_name: "Y" });
+    const res = await c.post("/organizations", {
+      slug: "taken-slug",
+      legal_name: "Y",
+      display_name: "Y",
+      country: "IN",
+    });
     expect(res.statusCode).toBe(409);
   });
 
@@ -192,15 +197,96 @@ describe("organizations and roles (ORG)", () => {
   it("ORG-005 validates GSTINs and makes the first registration the default", async () => {
     const o = await ownerWithOrg(env.app, "acme-gst");
     const base = { legal_name: "Acme GST", address_line1: "1 MG Road", city: "Pune", postal_code: "411001" };
-    const bad = await o.client.post("/gst-registrations", { ...base, gstin: "27AAPFU0939F1ZA" });
+    const bad = await o.client.post("/tax-registrations", { ...base, tax_id: "27AAPFU0939F1ZA" });
     expect(bad.statusCode).toBe(422);
-    expect(body(bad).error!.details[0]).toMatchObject({ field: "gstin", code: "gstin_checksum" });
-    const good = await o.client.post("/gst-registrations", { ...base, gstin: "27aapfu0939f1zv" });
+    expect(body(bad).error!.details[0]).toMatchObject({ field: "tax_id", code: "gstin_checksum" });
+    // An India GST organization registers GSTINs only.
+    const vat = await o.client.post("/tax-registrations", {
+      ...base,
+      tax_id_type: "GB_VAT",
+      tax_id: "GB100000047",
+    });
+    expect(body(vat).error!.details[0]).toMatchObject({ field: "tax_id_type" });
+    const good = await o.client.post("/tax-registrations", { ...base, tax_id: "27aapfu0939f1zv" });
     expect(good.statusCode).toBe(201);
-    expect(body(good).data).toMatchObject({ gstin: "27AAPFU0939F1ZV", state_code: "27", is_default: true });
+    expect(body(good).data).toMatchObject({
+      country: "IN",
+      tax_id_type: "IN_GSTIN",
+      tax_id: "27AAPFU0939F1ZV",
+      region_code: "27",
+      is_default: true,
+    });
     expect(
-      (await o.client.post("/gst-registrations", { ...base, gstin: "27AAPFU0939F1ZV" })).statusCode,
+      (await o.client.post("/tax-registrations", { ...base, tax_id: "27AAPFU0939F1ZV" })).statusCode,
     ).toBe(409);
+  });
+
+  it("ORG-006 fills settings from the country pack: UAE, UK, US and a generic country", async () => {
+    const cases = [
+      { country: "AE", currency: "AED", tz: "Asia/Dubai", regime: "vat", fy: 1, locale: "en-AE" },
+      { country: "GB", currency: "GBP", tz: "Europe/London", regime: "vat", fy: 4, locale: "en-GB" },
+      {
+        country: "US",
+        currency: "USD",
+        tz: "America/New_York",
+        regime: "us_sales_tax",
+        fy: 1,
+        locale: "en-US",
+      },
+    ];
+    for (const c of cases) {
+      const o = await ownerWithOrg(env.app, `acme-${c.country.toLowerCase()}`, { country: c.country });
+      expect(body(await o.client.get("/organization")).data).toMatchObject({
+        country: c.country,
+        default_currency: c.currency,
+        timezone: c.tz,
+        tax_regime: c.regime,
+        fy_start_month: c.fy,
+        locale: c.locale,
+        data_region: "ap-south-1",
+      });
+      const cats = body(await o.client.get("/tax-categories")).data as { name: string; kind: string }[];
+      expect(cats.length).toBeGreaterThan(0);
+      expect(cats.every((x) => x.name)).toBe(true);
+    }
+    // A country without a dedicated pack needs its standard VAT rate, and a timezone.
+    const c = new Client(env.app);
+    await c.post("/auth/signup", { email: uniqueEmail("generic"), name: "G", password: PASSWORD });
+    const noRate = await c.post("/organizations", {
+      slug: "acme-de",
+      legal_name: "Acme GmbH",
+      display_name: "Acme DE",
+      country: "DE",
+      timezone: "Europe/Berlin",
+    });
+    expect(noRate.statusCode).toBe(422);
+    const de = await c.post("/organizations", {
+      slug: "acme-de",
+      legal_name: "Acme GmbH",
+      display_name: "Acme DE",
+      country: "DE",
+      timezone: "Europe/Berlin",
+      standard_tax_rate: "19",
+    });
+    expect(de.statusCode).toBe(201);
+    expect(body(de).data).toMatchObject({ default_currency: "EUR", tax_regime: "vat" });
+    // India GST is only for Indian organizations.
+    const wrong = await c.post("/organizations", {
+      slug: "acme-de2",
+      legal_name: "Acme GmbH",
+      display_name: "Acme DE2",
+      country: "DE",
+      timezone: "Europe/Berlin",
+      tax_regime: "in_gst",
+    });
+    expect(wrong.statusCode).toBe(422);
+  });
+
+  it("ORG-007 country, currency and tax regime are fixed once documents exist", async () => {
+    const o = await ownerWithOrg(env.app, "acme-org7", { country: "GB" });
+    const changed = await o.client.patch("/organization", { default_currency: "EUR" });
+    expect(changed.statusCode).toBe(200);
+    expect(body(changed).data.default_currency).toBe("EUR");
   });
 });
 

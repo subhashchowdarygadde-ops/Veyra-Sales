@@ -35,11 +35,11 @@ const CRM_TABLES = [
 async function seedCrm(c: pg.Client, orgId: string, memberId: string) {
   await c.query("INSERT INTO record_sequences (organization_id, entity) VALUES ($1, 'lead')", [orgId]);
   await c.query(
-    "INSERT INTO companies (id, organization_id, name, owner_member_id) VALUES ($1, $2, 'Acme', $3)",
+    "INSERT INTO companies (id, organization_id, name, owner_member_id, country) VALUES ($1, $2, 'Acme', $3, 'IN')",
     [ids.company, orgId, memberId],
   );
   await c.query(
-    "INSERT INTO addresses (id, organization_id, company_id, kind, line1, city, state_code) VALUES ($1, $2, $3, 'billing', 'x', 'y', '29')",
+    "INSERT INTO addresses (id, organization_id, company_id, kind, line1, city, region_code, country) VALUES ($1, $2, $3, 'billing', 'x', 'y', '29', 'IN')",
     [randomUUID(), orgId, ids.company],
   );
   await c.query(
@@ -69,7 +69,7 @@ async function seedCrm(c: pg.Client, orgId: string, memberId: string) {
     [ids.lead, orgId, memberId],
   );
   await c.query(
-    "INSERT INTO deals (id, organization_id, number, name, company_id, pipeline_id, stage_id, owner_member_id) VALUES ($1, $2, 'DL-00001', 'Deal', $3, $4, $5, $6)",
+    "INSERT INTO deals (id, organization_id, number, name, company_id, pipeline_id, stage_id, owner_member_id, currency) VALUES ($1, $2, 'DL-00001', 'Deal', $3, $4, $5, $6, 'INR')",
     [ids.deal, orgId, ids.company, ids.pipeline, ids.open, memberId],
   );
   await c.query(
@@ -113,7 +113,7 @@ describe("CRM schema (DB-CRM)", () => {
     });
     await expectFails(
       b.orgId,
-      "INSERT INTO companies (id, organization_id, name, owner_member_id) VALUES ($1, $2, 'x', $3)",
+      "INSERT INTO companies (id, organization_id, name, owner_member_id, country) VALUES ($1, $2, 'x', $3, 'IN')",
       [randomUUID(), a.orgId, a.memberId],
       /row-level security/,
     );
@@ -169,13 +169,13 @@ describe("CRM schema (DB-CRM)", () => {
     );
     await expectFails(
       a.orgId,
-      "INSERT INTO companies (id, organization_id, name, owner_member_id, gst_treatment) VALUES ($1, $2, 'NoGst', $3, 'registered')",
+      "INSERT INTO companies (id, organization_id, name, owner_member_id, country, tax_status) VALUES ($1, $2, 'NoGst', $3, 'IN', 'registered')",
       [randomUUID(), a.orgId, a.memberId],
       /check constraint/,
     );
     await expectFails(
       a.orgId,
-      "INSERT INTO addresses (id, organization_id, company_id, kind, line1, city) VALUES ($1, $2, $3, 'shipping', 'x', 'y')",
+      "INSERT INTO addresses (id, organization_id, company_id, kind, line1, city, country) VALUES ($1, $2, $3, 'shipping', 'x', 'y', 'IN')",
       [randomUUID(), a.orgId, ids.company],
       /check constraint/,
     );

@@ -22,15 +22,25 @@ export {
   FOREIGN_COUNTRY_CODE,
   type BuiltDocument,
   type Discount,
-  type DocSupplyType,
   type LineDraft,
   type ResolvedLine,
+  mergeTaxHeader,
+  taxHeaderColumns,
+  TAX_HEADER_INSERT,
+  taxHeaderValues,
+  TREATMENTS,
+  type TaxHeaderInput,
+  type TaxTreatment,
 } from "./application/document-builder.js";
 export {
   addDays,
   docEvents,
   loadSettings,
   nextDocumentNumber,
+  numberMaxLength,
+  type Numbering,
   recordDocEvent,
 } from "./application/sales-common.js";
 export { salesRoutes } from "./presentation/routes.js";
+export { CurrencyCode, ItemCode, NumberPattern, TaxHeaderFields } from "./presentation/schemas.js";
+export { assertNumberPattern } from "./application/settings-service.js";

@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
+import { isSupportedCurrency } from "@veyra-sales/money";
 import { z } from "zod";
 import { ok, requireTenant } from "../../../shared/http.js";
 import type { PriceListService } from "../application/price-list-service.js";
@@ -31,6 +32,14 @@ const Rate = z
   .string()
   .trim()
   .regex(/^\d{1,3}(\.\d{1,4})?$/, "Enter a rate such as 18");
+const Components = z
+  .array(z.object({ code: z.string().trim().min(2).max(16), rate: Rate }).strict())
+  .min(1)
+  .max(5);
+const Currency = z
+  .string()
+  .regex(/^[A-Z]{3}$/)
+  .refine(isSupportedCurrency, "This currency is not supported");
 const DateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 const bool = z.enum(["true", "false"]).transform((v) => v === "true");
 
@@ -46,10 +55,11 @@ const ProductFields = {
     .toUpperCase()
     .regex(/^[A-Z]{2,8}$/, "Use a unit code such as NOS or HRS")
     .optional(),
-  hsn_sac: z
+  /** Product classification code (India HSN/SAC, customs commodity code). Checked per country in the service. */
+  item_code: z
     .string()
     .trim()
-    .regex(/^[0-9]{4,8}$/, "HSN/SAC codes are 4 to 8 digits")
+    .regex(/^[A-Za-z0-9.-]{1,20}$/, "Use letters, digits, dots or hyphens (up to 20)")
     .nullish()
     .or(z.literal("").transform(() => null)),
   selling_price: Dec,
@@ -98,9 +108,23 @@ export const catalogueRoutes: FastifyPluginAsync<CatalogueRouteDeps> = async (ap
   );
   r.get(
     "/products/:id/price",
-    { schema: { tags, params: IdParams, querystring: z.object({ company_id: Id.optional() }) } },
+    {
+      schema: {
+        tags,
+        params: IdParams,
+        querystring: z.object({ company_id: Id.optional(), currency: Currency.optional() }),
+      },
+    },
     async (req) =>
-      ok(req, await deps.priceLists.quote(requireTenant(req), req.query.company_id ?? null, req.params.id)),
+      ok(
+        req,
+        await deps.priceLists.quote(
+          requireTenant(req),
+          req.query.company_id ?? null,
+          req.params.id,
+          req.query.currency,
+        ),
+      ),
   );
   r.get("/product-categories", { schema: { tags } }, async (req) =>
     ok(req, await deps.products.categories(requireTenant(req))),
@@ -128,10 +152,9 @@ export const catalogueRoutes: FastifyPluginAsync<CatalogueRouteDeps> = async (ap
         body: z
           .object({
             name: text(80),
-            kind: z.enum(["taxable", "exempt", "nil_rated", "non_gst"]),
+            kind: z.enum(["taxable", "zero_rated", "exempt", "out_of_scope"]),
             description: optText(500),
-            gst_rate: Rate.optional(),
-            cess_rate: Rate.optional(),
+            components: Components.optional(),
             effective_from: DateOnly.optional(),
           })
           .strict(),
@@ -148,7 +171,7 @@ export const catalogueRoutes: FastifyPluginAsync<CatalogueRouteDeps> = async (ap
       schema: {
         tags,
         params: IdParams,
-        body: z.object({ gst_rate: Rate, cess_rate: Rate.optional(), effective_from: DateOnly }).strict(),
+        body: z.object({ components: Components, effective_from: DateOnly }).strict(),
       },
     },
     async (req, reply) => {
@@ -163,6 +186,34 @@ export const catalogueRoutes: FastifyPluginAsync<CatalogueRouteDeps> = async (ap
     ok(req, await deps.taxes.setArchived(requireTenant(req), req.params.id, false)),
   );
 
+  // ---------------------------------------------------------------- US sales tax jurisdictions
+  r.get("/sales-tax-rates", { schema: { tags } }, async (req) =>
+    ok(req, await deps.taxes.listSalesTaxRates(requireTenant(req))),
+  );
+  r.post(
+    "/sales-tax-rates",
+    {
+      schema: {
+        tags,
+        body: z
+          .object({
+            name: text(80),
+            region_code: optText(10),
+            components: Components,
+            is_default: z.boolean().optional(),
+          })
+          .strict(),
+      },
+    },
+    async (req, reply) => {
+      reply.code(201);
+      return ok(req, await deps.taxes.createSalesTaxRate(requireTenant(req), req.body));
+    },
+  );
+  r.post("/sales-tax-rates/:id/make-default", { schema: { tags, params: IdParams } }, async (req) =>
+    ok(req, await deps.taxes.setDefaultSalesTaxRate(requireTenant(req), req.params.id)),
+  );
+
   // ---------------------------------------------------------------- price lists
   r.get("/price-lists", { schema: { tags } }, async (req) =>
     ok(req, await deps.priceLists.list(requireTenant(req))),
@@ -173,7 +224,12 @@ export const catalogueRoutes: FastifyPluginAsync<CatalogueRouteDeps> = async (ap
       schema: {
         tags,
         body: z
-          .object({ name: text(80), description: optText(500), currency: z.literal("INR").optional() })
+          .object({
+            name: text(80),
+            description: optText(500),
+            currency: Currency.optional(),
+            prices_include_tax: z.boolean().optional(),
+          })
           .strict(),
       },
     },

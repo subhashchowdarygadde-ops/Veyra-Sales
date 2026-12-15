@@ -1,4 +1,12 @@
-import { GST_STATES, validateGstin } from "@veyra-sales/money";
+import {
+  TAX_ID_TYPES,
+  getCountryPack,
+  isCountryCode,
+  validateAddress as checkAddress,
+  validateTaxId,
+  type TaxIdType,
+} from "@veyra-sales/country-packs";
+import { isSupportedCurrency } from "@veyra-sales/money";
 import { diff, writeAudit } from "../../../shared/audit.js";
 import type { RequestContext } from "../../../shared/context.js";
 import { isUniqueViolation, withTenant, type Db, type Tx } from "../../../shared/db.js";
@@ -16,6 +24,7 @@ import {
   findSimilarCompanies,
   hardDuplicate,
   likePattern,
+  normalizeMoney,
   ownerFilter,
   ownersFor,
   possibleDuplicate,
@@ -26,7 +35,14 @@ import {
   withTags,
 } from "./common.js";
 
-export type GstTreatment = "registered" | "unregistered" | "composition" | "sez" | "overseas" | "consumer";
+export type TaxStatus = "registered" | "unregistered" | "consumer";
+/** India GST only: composition dealers and SEZ units. */
+export type TaxDetail = "composition" | "sez";
+
+export interface OtherTaxId {
+  type: TaxIdType;
+  value: string;
+}
 
 export interface CompanyInput {
   name: string;
@@ -34,11 +50,18 @@ export interface CompanyInput {
   website?: string | null;
   industry?: string | null;
   company_size?: string | null;
-  gst_treatment?: GstTreatment;
-  gstin?: string | null;
-  pan?: string | null;
+  tax_status?: TaxStatus;
+  tax_detail?: TaxDetail | null;
+  tax_id_type?: TaxIdType | null;
+  tax_id?: string | null;
+  other_tax_ids?: OtherTaxId[];
+  /** US sales tax: the customer holds a resale or exemption certificate. */
+  tax_exempt?: boolean;
+  /** Currency new documents for this customer default to. */
+  default_currency?: string | null;
+  /** ISO 3166-1 alpha-2. Defaults to the organization's country. */
   country?: string;
-  state_code?: string | null;
+  region_code?: string | null;
   account_type?: "prospect" | "customer" | "partner" | "other";
   status?: "active" | "inactive";
   payment_terms_days?: number | null;
@@ -56,15 +79,23 @@ export interface AddressInput {
   line1: string;
   line2?: string | null;
   city: string;
-  state_code?: string | null;
+  /** Region from the country's list (Indian GST state code, US state, emirate) where it has one. */
+  region_code?: string | null;
+  /** Free-text region for countries without a list. */
+  region_name?: string | null;
   postal_code?: string | null;
+  /** Defaults to the company's country. */
   country?: string;
   is_default?: boolean;
 }
 
-export const COMPANY_COLUMNS = `c.id, c.name, c.legal_name, c.website, c.domain, c.industry, c.company_size, c.gst_treatment,
-  c.gstin, c.pan, c.country, c.state_code, c.account_type, c.status, c.payment_terms_days, c.credit_limit,
+export const COMPANY_COLUMNS = `c.id, c.name, c.legal_name, c.website, c.domain, c.industry, c.company_size, c.tax_status,
+  c.tax_detail, c.tax_id_type, c.tax_id, c.other_tax_ids, c.tax_exempt, c.default_currency, c.country, c.region_code,
+  c.account_type, c.status, c.payment_terms_days, c.credit_limit,
   c.description, c.price_list_id, c.owner_member_id, c.archived_at, c.created_at, c.updated_at`;
+
+export const ADDRESS_COLUMNS =
+  "id, kind, line1, line2, city, region_code, region_name, postal_code, country, is_default";
 
 /** A price list must exist (same tenant, enforced by the composite FK) and not be archived. */
 async function assertPriceList(tx: Tx, priceListId: string | null | undefined) {
@@ -76,59 +107,87 @@ async function assertPriceList(tx: Tx, priceListId: string | null | undefined) {
     ]);
 }
 
-const GSTIN_REQUIRED: GstTreatment[] = ["registered", "composition", "sez"];
+function bad(field: string, code: string, message: string) {
+  return validation(message, [{ field, code, message }]);
+}
 
 /**
- * GST rules for a customer account (docs/finance/calculation-rules-and-gst.md §2):
- * - registered, composition and SEZ customers need a valid GSTIN (format, state code, checksum);
- * - the GSTIN's first two digits are the customer's state, which drives CGST+SGST vs IGST later;
- * - overseas customers are outside India and carry no GSTIN.
+ * Tax identity of a customer (docs/finance/calculation-rules-and-gst.md §2b):
+ * - the tax ID is validated by its type, taken from the customer's country pack when not given;
+ * - a GSTIN carries the customer's Indian state (which drives CGST+SGST vs IGST) and PAN;
+ * - registered business customers need a tax ID;
+ * - composition and SEZ details exist only for Indian customers of an India GST seller.
  */
-export function normalizeGst<T extends Partial<CompanyInput>>(input: T): T {
+export function normalizeTax<T extends Partial<CompanyInput>>(input: T, orgRegime: string): T {
   const out = { ...input };
-  if (out.gstin) {
-    const gstin = out.gstin.trim().toUpperCase();
-    const result = validateGstin(gstin);
+  const country = (out.country ?? "").toUpperCase();
+  if (!isCountryCode(country)) throw bad("country", "invalid", "Choose a country");
+  out.country = country;
+  const pack = getCountryPack(country);
+  if (out.tax_id) {
+    const type: TaxIdType = out.tax_id_type ?? pack.customerTaxIdTypes[0] ?? "OTHER";
+    const result = validateTaxId(type, out.tax_id);
+    const label = TAX_ID_TYPES[type].label;
     if (!result.valid)
-      throw validation("GSTIN is not valid", [
-        {
-          field: "gstin",
-          code: `gstin_${result.reason}`,
-          message: "Check the GSTIN: format, state code and check digit",
-        },
-      ]);
-    out.gstin = gstin;
-    if (out.state_code && out.state_code !== result.stateCode)
-      throw validation("State does not match the GSTIN", [
-        {
-          field: "state_code",
-          code: "state_mismatch",
-          message: `The GSTIN belongs to state ${result.stateCode}`,
-        },
-      ]);
-    out.state_code = result.stateCode;
-    if (!out.pan) out.pan = gstin.slice(2, 12);
+      throw bad(
+        "tax_id",
+        type === "IN_GSTIN" ? `gstin_${result.reason}` : `tax_id_${result.reason}`,
+        type === "IN_GSTIN" ? "Check the GSTIN: format, state code and check digit" : `Check the ${label}`,
+      );
+    out.tax_id_type = type;
+    out.tax_id = result.normalized;
+    if (type === "IN_GSTIN" && country !== "IN")
+      throw bad("country", "invalid", "A GSTIN belongs to an Indian customer");
+    const derived = result.derived?.regionCode;
+    if (derived) {
+      if (out.region_code && out.region_code !== derived)
+        throw bad("region_code", "state_mismatch", `The GSTIN belongs to state ${derived}`);
+      out.region_code = derived;
+    }
+    const pan = result.derived?.pan;
+    if (pan && !(out.other_tax_ids ?? []).some((t) => t.type === "IN_PAN"))
+      out.other_tax_ids = [...(out.other_tax_ids ?? []), { type: "IN_PAN", value: pan }];
+  } else {
+    out.tax_id = null;
+    out.tax_id_type = null;
   }
-  if (out.pan) out.pan = out.pan.trim().toUpperCase();
-  if (out.state_code && !GST_STATES[out.state_code])
-    throw validation("Unknown state code", [
-      { field: "state_code", code: "invalid_state", message: "Use a GST state code such as 29" },
-    ]);
-  if (out.gst_treatment && GSTIN_REQUIRED.includes(out.gst_treatment) && !out.gstin)
-    throw validation("A GSTIN is required for this GST treatment", [
-      { field: "gstin", code: "required", message: "Enter the customer's GSTIN" },
-    ]);
-  if (out.gst_treatment === "overseas") {
-    if (out.gstin)
-      throw validation("Overseas customers do not have a GSTIN", [
-        { field: "gstin", code: "not_allowed", message: "Remove the GSTIN" },
-      ]);
-    if (out.country === "IN")
-      throw validation("Overseas customers must be outside India", [
-        { field: "country", code: "invalid", message: "Choose the customer's country" },
-      ]);
+  out.other_tax_ids = (out.other_tax_ids ?? []).map((t, i) => {
+    const r = validateTaxId(t.type, t.value);
+    if (!r.valid)
+      throw bad(`other_tax_ids.${i}.value`, `tax_id_${r.reason}`, `Check the ${TAX_ID_TYPES[t.type].label}`);
+    return { type: t.type, value: r.normalized };
+  });
+  const regions = pack.address.regions;
+  if (out.region_code && regions && !regions.some((r) => r.code === out.region_code))
+    throw bad("region_code", "invalid_state", `Choose a valid ${pack.address.regionLabel.toLowerCase()}`);
+  if (out.tax_status === "registered" && !out.tax_id)
+    throw bad(
+      "tax_id",
+      "required",
+      country === "IN" ? "Enter the customer's GSTIN" : "Enter the customer's tax registration number",
+    );
+  if (out.tax_detail) {
+    if (orgRegime !== "in_gst" || country !== "IN")
+      throw bad("tax_detail", "not_allowed", "Composition and SEZ apply to Indian GST customers only");
+    if (out.tax_id_type !== "IN_GSTIN" && out.tax_detail === "composition")
+      throw bad("tax_id", "required", "Enter the customer's GSTIN");
   }
+  if (out.default_currency && !isSupportedCurrency(out.default_currency))
+    throw bad(
+      "default_currency",
+      "unsupported_currency",
+      `Currency ${out.default_currency} is not supported`,
+    );
   return out;
+}
+
+async function orgTaxContext(
+  tx: Tx,
+): Promise<{ country: string; tax_regime: string; default_currency: string }> {
+  const { rows } = await tx.query(
+    "SELECT country, tax_regime, default_currency FROM organizations WHERE id = app_current_org()",
+  );
+  return rows[0];
 }
 
 export async function loadCompany(tx: Tx, id: string) {
@@ -144,22 +203,27 @@ export async function insertCompany(
   grants: Grants,
   raw: CompanyInput,
 ): Promise<string> {
-  const input = normalizeGst({ gst_treatment: "unregistered" as GstTreatment, country: "IN", ...raw });
+  const org = await orgTaxContext(tx);
+  const input = normalizeTax(
+    { tax_status: "unregistered" as TaxStatus, ...raw, country: raw.country ?? org.country },
+    org.tax_regime,
+  );
   const ownerId = input.owner_member_id ?? ctx.memberId;
   await assertAssignableOwner(tx, grants, ctx.memberId, "company:write", ownerId);
   const domain = domainFromWebsite(input.website);
 
-  if (input.gstin) {
+  if (input.tax_id) {
     const { rows } = await tx.query(
-      "SELECT id, name FROM companies WHERE gstin = $1 AND archived_at IS NULL",
-      [input.gstin],
+      "SELECT id, name FROM companies WHERE tax_id_type = $1 AND tax_id = $2 AND archived_at IS NULL",
+      [input.tax_id_type, input.tax_id],
     );
+    const label = TAX_ID_TYPES[input.tax_id_type!].label;
     if (rows[0])
-      throw hardDuplicate("gstin", "A company with this GSTIN already exists", {
+      throw hardDuplicate("tax_id", `A company with this ${label} already exists`, {
         type: "company",
         id: rows[0].id,
         label: rows[0].name,
-        reason: "Same GSTIN",
+        reason: `Same ${label}`,
       });
   }
   if (!input.confirm_duplicate) {
@@ -171,10 +235,10 @@ export async function insertCompany(
   const id = newId();
   try {
     await tx.query(
-      `INSERT INTO companies (id, organization_id, name, legal_name, website, domain, industry, company_size, gst_treatment,
-         gstin, pan, country, state_code, account_type, status, payment_terms_days, credit_limit, description,
-         owner_member_id, created_by, updated_by, price_list_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$20,$21)`,
+      `INSERT INTO companies (id, organization_id, name, legal_name, website, domain, industry, company_size, tax_status,
+         tax_id, tax_id_type, country, region_code, account_type, status, payment_terms_days, credit_limit, description,
+         owner_member_id, created_by, updated_by, price_list_id, tax_detail, other_tax_ids, tax_exempt, default_currency)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$20,$21,$22,$23,$24,$25)`,
       [
         id,
         ctx.orgId,
@@ -184,24 +248,30 @@ export async function insertCompany(
         domain,
         input.industry ?? null,
         input.company_size ?? null,
-        input.gst_treatment,
-        input.gstin ?? null,
-        input.pan ?? null,
+        input.tax_status,
+        input.tax_id ?? null,
+        input.tax_id_type ?? null,
         input.country,
-        input.state_code ?? null,
+        input.region_code ?? null,
         input.account_type ?? "prospect",
         input.status ?? "active",
         input.payment_terms_days ?? null,
-        input.credit_limit ?? null,
+        input.credit_limit
+          ? normalizeMoney(input.credit_limit, "credit_limit", input.default_currency ?? org.default_currency)
+          : null,
         input.description ?? null,
         ownerId,
         ctx.userId,
         input.price_list_id ?? null,
+        input.tax_detail ?? null,
+        JSON.stringify(input.other_tax_ids ?? []),
+        input.tax_exempt ?? false,
+        input.default_currency ?? null,
       ],
     );
   } catch (err) {
-    if (isUniqueViolation(err, "companies_gstin_uniq"))
-      throw new AppError("conflict", "A company with this GSTIN already exists");
+    if (isUniqueViolation(err, "companies_tax_id_uniq"))
+      throw new AppError("conflict", "A company with this tax ID already exists");
     throw err;
   }
   if (input.tags?.length) await setTags(tx, ctx.orgId, "company", id, input.tags);
@@ -216,7 +286,14 @@ export async function insertCompany(
     type: "company.created",
     subjectType: "company",
     subjectId: id,
-    data: { company_id: id, name: input.name, gstin: input.gstin ?? null, owner_member_id: ownerId },
+    data: {
+      company_id: id,
+      name: input.name,
+      country: input.country,
+      tax_id: input.tax_id ?? null,
+      tax_id_type: input.tax_id_type ?? null,
+      owner_member_id: ownerId,
+    },
   });
   return id;
 }
@@ -246,7 +323,7 @@ export class CompanyService {
         params.push(likePattern(query.q));
         const p = `$${params.length}`;
         where.push(
-          `(c.name ILIKE ${p} OR c.legal_name ILIKE ${p} OR c.gstin ILIKE ${p} OR c.domain ILIKE ${p})`,
+          `(c.name ILIKE ${p} OR c.legal_name ILIKE ${p} OR c.tax_id ILIKE ${p} OR c.domain ILIKE ${p})`,
         );
       }
       for (const col of ["account_type", "status", "owner_member_id"] as const) {
@@ -278,7 +355,7 @@ export class CompanyService {
       const company = await loadCompany(tx, id);
       assertReadable(owners, company.owner_member_id, "Company");
       const { rows: addresses } = await tx.query(
-        "SELECT id, kind, line1, line2, city, state_code, postal_code, country, is_default FROM addresses WHERE company_id = $1 ORDER BY kind, is_default DESC, created_at",
+        `SELECT ${ADDRESS_COLUMNS} FROM addresses WHERE company_id = $1 ORDER BY kind, is_default DESC, created_at`,
         [id],
       );
       return { ...(await withTags(tx, "company", [company]))[0], addresses };
@@ -309,22 +386,50 @@ export class CompanyService {
 
       const { tags, confirm_duplicate: _c, ...fields } = patch;
       const next: Record<string, unknown> = { ...fields };
-      const gstKeys = ["gst_treatment", "gstin", "pan", "state_code", "country"] as const;
-      if (gstKeys.some((k) => k in fields)) {
-        // Re-validate GST as a whole: the result must be consistent, not just the changed field.
-        // A new GSTIN brings its own state code and PAN.
-        const gstinChanged = "gstin" in fields && fields.gstin !== before.gstin;
-        const merged = normalizeGst({
-          gst_treatment: before.gst_treatment,
-          gstin: before.gstin,
-          pan: gstinChanged && !("pan" in fields) ? null : before.pan,
-          country: before.country,
-          state_code: gstinChanged && !("state_code" in fields) ? null : before.state_code,
-          ...fields,
-        });
-        for (const k of gstKeys) next[k] = merged[k] ?? null;
-        next.gst_treatment = merged.gst_treatment;
-        next.country = merged.country;
+      const taxKeys = [
+        "tax_status",
+        "tax_detail",
+        "tax_id_type",
+        "tax_id",
+        "other_tax_ids",
+        "country",
+        "region_code",
+        "default_currency",
+      ] as const;
+      if (taxKeys.some((k) => k in fields)) {
+        // Re-validate the tax identity as a whole: the result must be consistent, not just the
+        // changed field. A new GSTIN brings its own state code; a new country clears the region.
+        const idChanged = "tax_id" in fields && fields.tax_id !== before.tax_id;
+        const countryChanged = "country" in fields && fields.country !== before.country;
+        const org = await orgTaxContext(tx);
+        const merged = normalizeTax(
+          {
+            tax_status: before.tax_status,
+            tax_detail: before.tax_detail,
+            tax_id_type: idChanged && !("tax_id_type" in fields) ? null : before.tax_id_type,
+            tax_id: before.tax_id,
+            other_tax_ids:
+              idChanged && !("other_tax_ids" in fields)
+                ? (before.other_tax_ids as OtherTaxId[]).filter((t) => t.type !== "IN_PAN")
+                : before.other_tax_ids,
+            country: before.country,
+            region_code:
+              (idChanged || countryChanged) && !("region_code" in fields) ? null : before.region_code,
+            default_currency: before.default_currency,
+            ...fields,
+          },
+          org.tax_regime,
+        );
+        for (const k of taxKeys) next[k] = merged[k] ?? null;
+        next.other_tax_ids = JSON.stringify(merged.other_tax_ids ?? []);
+      }
+      if (fields.credit_limit) {
+        const org = await orgTaxContext(tx);
+        const currency =
+          (next.default_currency as string | null | undefined) ??
+          before.default_currency ??
+          org.default_currency;
+        next.credit_limit = normalizeMoney(fields.credit_limit, "credit_limit", currency);
       }
       if ("website" in fields) next.domain = domainFromWebsite(fields.website);
       if (fields.price_list_id) await assertPriceList(tx, fields.price_list_id);
@@ -337,8 +442,8 @@ export class CompanyService {
         try {
           await tx.query(`UPDATE companies SET ${set.sql} WHERE id = $1`, [id, ...set.values]);
         } catch (err) {
-          if (isUniqueViolation(err, "companies_gstin_uniq"))
-            throw new AppError("conflict", "A company with this GSTIN already exists");
+          if (isUniqueViolation(err, "companies_tax_id_uniq"))
+            throw new AppError("conflict", "A company with this tax ID already exists");
           throw err;
         }
         await writeAudit(tx, ctx, {
@@ -396,8 +501,8 @@ export class CompanyService {
 
   async addAddress(ctx: RequestContext, companyId: string, input: AddressInput) {
     return withTenant(this.db, ctx.orgId, async (tx) => {
-      await this.writableCompany(tx, ctx, companyId);
-      validateAddress(input);
+      const company = await this.writableCompany(tx, ctx, companyId);
+      const address = validateAddress({ ...input, country: input.country ?? company.country });
       const { rows: existing } = await tx.query(
         "SELECT 1 FROM addresses WHERE company_id = $1 AND kind = $2",
         [companyId, input.kind],
@@ -410,19 +515,21 @@ export class CompanyService {
         ]);
       const id = newId();
       await tx.query(
-        `INSERT INTO addresses (id, organization_id, company_id, kind, line1, line2, city, state_code, postal_code, country, is_default)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        `INSERT INTO addresses (id, organization_id, company_id, kind, line1, line2, city, region_code, region_name,
+           postal_code, country, is_default)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
         [
           id,
           ctx.orgId,
           companyId,
-          input.kind,
-          input.line1,
-          input.line2 ?? null,
-          input.city,
-          input.state_code ?? null,
-          input.postal_code ?? null,
-          input.country ?? "IN",
+          address.kind,
+          address.line1,
+          address.line2 ?? null,
+          address.city,
+          address.region_code ?? null,
+          address.region_name ?? null,
+          address.postal_code ?? null,
+          address.country,
           makeDefault,
         ],
       );
@@ -432,12 +539,7 @@ export class CompanyService {
         entityId: companyId,
         changes: { address_id: id, ...input },
       });
-      return (
-        await tx.query(
-          "SELECT id, kind, line1, line2, city, state_code, postal_code, country, is_default FROM addresses WHERE id = $1",
-          [id],
-        )
-      ).rows[0];
+      return (await tx.query(`SELECT ${ADDRESS_COLUMNS} FROM addresses WHERE id = $1`, [id])).rows[0];
     });
   }
 
@@ -447,8 +549,8 @@ export class CompanyService {
       const before = rows[0];
       if (!before) throw notFound("Address");
       await this.writableCompany(tx, ctx, before.company_id);
-      const merged = { ...before, ...patch };
-      validateAddress(merged);
+      const merged = validateAddress({ ...before, ...patch });
+      if ("postal_code" in patch) patch = { ...patch, postal_code: merged.postal_code ?? null };
       if (patch.is_default)
         await tx.query(
           "UPDATE addresses SET is_default = false WHERE company_id = $1 AND kind = $2 AND id <> $3",
@@ -468,12 +570,7 @@ export class CompanyService {
           changes: { address_id: addressId, ...changes },
         });
       }
-      return (
-        await tx.query(
-          "SELECT id, kind, line1, line2, city, state_code, postal_code, country, is_default FROM addresses WHERE id = $1",
-          [addressId],
-        )
-      ).rows[0];
+      return (await tx.query(`SELECT ${ADDRESS_COLUMNS} FROM addresses WHERE id = $1`, [addressId])).rows[0];
     });
   }
 
@@ -503,7 +600,7 @@ export class CompanyService {
       const company = await loadCompany(tx, id);
       assertReadable(owners, company.owner_member_id, "Company");
       const { rows: addresses } = await tx.query(
-        "SELECT id, kind, line1, line2, city, state_code, postal_code, country, is_default FROM addresses WHERE company_id = $1 ORDER BY kind, is_default DESC",
+        `SELECT ${ADDRESS_COLUMNS} FROM addresses WHERE company_id = $1 ORDER BY kind, is_default DESC`,
         [id],
       );
 
@@ -530,21 +627,23 @@ export class CompanyService {
             ORDER BY d.created_at DESC LIMIT 50`,
           params,
         );
-        const sum = (status: string) => {
+        // Totals per currency: amounts in different currencies are never added together.
+        const sum = async (status: string) => {
           const p: unknown[] = [id, status];
-          return tx.query<{ n: number; total: string }>(
-            `SELECT count(*)::int AS n, coalesce(sum(value), 0)::text AS total FROM deals d
+          const { rows: byCurrency } = await tx.query<{ currency: string; n: number; total: string }>(
+            `SELECT d.currency, count(*)::int AS n, sum(value)::text AS total FROM deals d
               WHERE d.company_id = $1 AND d.status = $2 AND d.archived_at IS NULL
-                AND ${ownerFilter(dealOwners, "d.owner_member_id", p)}`,
+                AND ${ownerFilter(dealOwners, "d.owner_member_id", p)}
+              GROUP BY d.currency ORDER BY d.currency`,
             p,
           );
+          return {
+            count: byCurrency.reduce((n, r) => n + r.n, 0),
+            totals: byCurrency.map((r) => ({ currency: r.currency, value: r.total })),
+          };
         };
         const [open, won] = await Promise.all([sum("open"), sum("won")]);
-        deals = {
-          items: rows,
-          open: { count: open.rows[0]!.n, value: open.rows[0]!.total },
-          won: { count: won.rows[0]!.n, value: won.rows[0]!.total },
-        };
+        deals = { items: rows, open, won };
       }
 
       let activities = null;
@@ -576,20 +675,32 @@ export class CompanyService {
   }
 }
 
-export function validateAddress(a: Partial<AddressInput>) {
-  const country = a.country ?? "IN";
-  if (country === "IN") {
-    if (!a.state_code)
-      throw validation("State is required for Indian addresses", [
-        { field: "state_code", code: "required", message: "Choose a state" },
-      ]);
-    if (!GST_STATES[a.state_code])
-      throw validation("Unknown state code", [
-        { field: "state_code", code: "invalid_state", message: "Use a GST state code such as 29" },
-      ]);
-    if (a.postal_code && !/^[1-9][0-9]{5}$/.test(a.postal_code))
-      throw validation("Enter a 6-digit PIN code", [
-        { field: "postal_code", code: "invalid", message: "Enter a 6-digit PIN code" },
-      ]);
+/** Validate an address against its country's format; returns it with country and postal code normalized. */
+export function validateAddress<T extends Partial<AddressInput>>(a: T): T & { country: string } {
+  const country = (a.country ?? "").toUpperCase();
+  const issues = checkAddress(
+    {
+      country,
+      line1: a.line1 ?? "",
+      city: a.city ?? "",
+      regionCode: a.region_code ?? null,
+      regionName: a.region_name ?? null,
+      postalCode: a.postal_code ?? null,
+    },
+    { postalOptional: true },
+  );
+  if (issues.length) {
+    const field =
+      { regionCode: "region_code", postalCode: "postal_code" }[issues[0]!.field as string] ??
+      issues[0]!.field;
+    throw validation(issues[0]!.message, [
+      {
+        field,
+        code: issues[0]!.field === "regionCode" ? "invalid_state" : "invalid",
+        message: issues[0]!.message,
+      },
+    ]);
   }
+  const postal = a.postal_code?.trim();
+  return { ...a, country, postal_code: postal ? postal.toUpperCase() : (a.postal_code ?? null) };
 }

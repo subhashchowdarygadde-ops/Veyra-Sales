@@ -8,6 +8,7 @@ import type { QuotationService } from "../application/quotation-service.js";
 import type { SalesReportService } from "../application/report-service.js";
 import type { SalesOrderService } from "../application/sales-order-service.js";
 import type { SalesSettingsService } from "../application/settings-service.js";
+import { ItemCode, NumberPattern, TaxHeaderFields } from "./schemas.js";
 
 export interface SalesRouteDeps {
   dealItems: DealItemService;
@@ -42,12 +43,7 @@ const LineFields = z
     product_id: Id.nullish(),
     name: text(200).optional(),
     description: optText(2000),
-    hsn_sac: z
-      .string()
-      .trim()
-      .regex(/^[0-9]{4,8}$/, "HSN/SAC codes are 4 to 8 digits")
-      .nullish()
-      .or(z.literal("").transform(() => null)),
+    item_code: ItemCode,
     unit: z
       .string()
       .trim()
@@ -69,13 +65,7 @@ const QuotationFields = {
   issue_date: DateOnly.optional(),
   valid_until: DateOnly.optional(),
   prices_include_tax: z.boolean().optional(),
-  supply_type: z
-    .enum(["regular", "sez_with_payment", "sez_lut", "export_with_payment", "export_lut"])
-    .optional(),
-  place_of_supply: z
-    .string()
-    .regex(/^[0-9]{2}$/)
-    .nullish(),
+  ...TaxHeaderFields,
   document_discount: Discount.nullish(),
   terms: optText(10000),
   notes: optText(5000),
@@ -366,7 +356,8 @@ export const salesRoutes: FastifyPluginAsync<SalesRouteDeps> = async (app, deps)
               .optional(),
             quotation_validity_days: z.number().int().min(1).max(365).optional(),
             default_terms: optText(10000),
-            round_off_to_rupee: z.boolean().optional(),
+            round_off_to_whole: z.boolean().optional(),
+            number_pattern: NumberPattern.optional(),
             sales_orders_enabled: z.boolean().optional(),
           })
           .strict(),

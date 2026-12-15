@@ -7,3 +7,4 @@ export { ReminderService } from "./application/reminder-service.js";
 export { BillingSettingsService } from "./application/settings-service.js";
 export { renderInvoicePdf, renderCreditNotePdf, renderStatementPdf } from "./application/pdf.js";
 export { billingRoutes } from "./presentation/routes.js";
+export { seedBillingDefaults } from "./application/billing-common.js";

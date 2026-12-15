@@ -1,4 +1,5 @@
-import { Decimal } from "@veyra-sales/money";
+import { Decimal, getCurrency, isSupportedCurrency } from "@veyra-sales/money";
+export { normalizeMoney } from "./common.js";
 import { diff, writeAudit } from "../../../shared/audit.js";
 import type { Clock } from "../../../shared/clock.js";
 import type { RequestContext } from "../../../shared/context.js";
@@ -22,6 +23,7 @@ import {
   tagFilter,
   toPage,
   withTags,
+  normalizeMoney,
 } from "./common.js";
 import { ensureDefaultPipeline, loadStage } from "./pipeline-service.js";
 
@@ -54,24 +56,6 @@ export async function loadDeal(tx: Tx, id: string, lock = false) {
   const { rows } = await tx.query(`SELECT ${DEAL_COLUMNS} FROM ${DEAL_FROM} WHERE d.id = $1`, [id]);
   if (!rows[0]) throw notFound("Deal");
   return rows[0];
-}
-
-/** Money arrives as a decimal string; it is checked and normalised to 2 places, never parsed to a float. */
-export function normalizeMoney(value: string | undefined, field: string): string | undefined {
-  if (value === undefined) return undefined;
-  let d: Decimal;
-  try {
-    d = new Decimal(value);
-  } catch {
-    throw validation("Enter an amount", [
-      { field, code: "invalid_amount", message: "Enter an amount such as 125000.00" },
-    ]);
-  }
-  if (!d.isFinite() || d.isNegative() || d.decimalPlaces() > 2 || d.greaterThan("9999999999999999.99"))
-    throw validation("Enter a positive amount with at most 2 decimals", [
-      { field, code: "invalid_amount", message: "Enter a positive amount with at most 2 decimals" },
-    ]);
-  return d.toFixed(2);
 }
 
 async function assertDealLinks(tx: Tx, companyId: string, contactId: string | null | undefined) {
@@ -149,7 +133,20 @@ export async function insertDeal(
 
   const id = newId();
   const number = await nextNumber(tx, ctx.orgId, "deal", "DL");
-  const value = normalizeMoney(input.value, "value") ?? "0.00";
+  // Currency: as entered, else the customer's billing currency, else the organization's base currency.
+  const { rows: cur } = await tx.query(
+    `SELECT coalesce(c.default_currency, o.default_currency) AS currency
+       FROM organizations o LEFT JOIN companies c ON c.id = $1 WHERE o.id = app_current_org()`,
+    [input.company_id],
+  );
+  const currency: string = input.currency ?? cur[0].currency;
+  if (!isSupportedCurrency(currency))
+    throw validation("Unsupported currency", [
+      { field: "currency", code: "unsupported_currency", message: `Currency ${currency} is not supported` },
+    ]);
+  const value =
+    normalizeMoney(input.value, "value", currency) ??
+    new Decimal(0).toFixed(getCurrency(currency).minorUnits);
   await tx.query(
     `INSERT INTO deals (id, organization_id, number, name, company_id, primary_contact_id, pipeline_id, stage_id, value, currency,
        expected_close_date, source, description, competitor, lead_id, owner_member_id, stage_entered_at, created_by, updated_by)
@@ -164,7 +161,7 @@ export async function insertDeal(
       pipelineId,
       stageId,
       value,
-      input.currency ?? "INR",
+      currency,
       input.expected_close_date ?? null,
       input.source ?? null,
       input.description ?? null,
@@ -196,7 +193,7 @@ export async function insertDeal(
       number,
       company_id: input.company_id,
       value,
-      currency: input.currency ?? "INR",
+      currency,
       stage_id: stageId,
       owner_member_id: ownerId,
     },
@@ -349,7 +346,16 @@ export class DealService {
       assertReadable(owners, before.owner_member_id, "Deal");
       await assertWritable(tx, grants, ctx.memberId, "deal:write", before.owner_member_id);
       const { tags, ...fields } = patch;
-      if (fields.value !== undefined) fields.value = normalizeMoney(fields.value, "value");
+      if (fields.currency !== undefined && !isSupportedCurrency(fields.currency))
+        throw validation("Unsupported currency", [
+          {
+            field: "currency",
+            code: "unsupported_currency",
+            message: `Currency ${fields.currency} is not supported`,
+          },
+        ]);
+      if (fields.value !== undefined)
+        fields.value = normalizeMoney(fields.value, "value", fields.currency ?? before.currency);
       if (before.status === "won" && fields.value !== undefined && new Decimal(fields.value).lte(0))
         throw validation("A won deal must keep a value above zero");
       if (fields.company_id !== undefined || fields.primary_contact_id !== undefined)

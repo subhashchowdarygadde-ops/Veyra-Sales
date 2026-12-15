@@ -1,3 +1,5 @@
+import { getCountryPack, normalizePhone } from "@veyra-sales/country-packs";
+import { Decimal, getCurrency, isSupportedCurrency } from "@veyra-sales/money";
 import type { Tx } from "../../../shared/db.js";
 import { AppError, forbidden, notFound, validation, type ErrorDetail } from "../../../shared/errors.js";
 import { newId } from "../../../shared/ids.js";
@@ -301,4 +303,62 @@ export async function findSimilarCompanies(
     label: r.name,
     reason: r.same_domain ? "Same website domain" : "Similar company name",
   }));
+}
+
+/** The current organization's country (default for new records' country and phone numbers). */
+export async function orgCountry(tx: Tx): Promise<string> {
+  const { rows } = await tx.query("SELECT country FROM organizations WHERE id = app_current_org()");
+  return rows[0].country;
+}
+
+/**
+ * Phone numbers are stored in E.164 (+971501234567). A number typed without a country code is read
+ * in `country`. Anything libphonenumber cannot read as a valid number is rejected.
+ */
+export function phoneOrThrow(value: string | null | undefined, country: string, field: string) {
+  if (value === undefined || value === null || value === "") return value;
+  const result = normalizePhone(value, country);
+  if (!result.valid)
+    throw validation("Enter a valid phone number", [
+      {
+        field,
+        code: "invalid_phone",
+        message: "Enter a valid phone number, with the country code if it is abroad",
+      },
+    ]);
+  return result.e164;
+}
+
+/** A region code must come from the country's list when it has one (GST states, US states, emirates). */
+export function regionOrThrow(country: string, region: string | null | undefined, field = "region_code") {
+  if (!region) return;
+  const pack = getCountryPack(country);
+  if (pack.address.regions && !pack.address.regions.some((r) => r.code === region))
+    throw validation(`Choose a valid ${pack.address.regionLabel.toLowerCase()}`, [
+      { field, code: "invalid_state", message: `Choose a valid ${pack.address.regionLabel.toLowerCase()}` },
+    ]);
+}
+
+/** Money arrives as a decimal string and is never parsed to a float. */
+/** An amount at the currency's precision (2 decimals unless the currency says otherwise). */
+export function normalizeMoney(
+  value: string | undefined,
+  field: string,
+  currency?: string,
+): string | undefined {
+  if (value === undefined) return undefined;
+  let d: Decimal;
+  try {
+    d = new Decimal(value);
+  } catch {
+    throw validation("Enter an amount", [
+      { field, code: "invalid_amount", message: "Enter an amount such as 125000.00" },
+    ]);
+  }
+  const mu = currency && isSupportedCurrency(currency) ? getCurrency(currency).minorUnits : 2;
+  if (!d.isFinite() || d.isNegative() || d.decimalPlaces() > mu || d.greaterThan("999999999999999"))
+    throw validation(`Enter a positive amount with at most ${mu} decimals`, [
+      { field, code: "invalid_amount", message: `Enter a positive amount with at most ${mu} decimals` },
+    ]);
+  return d.toFixed(mu);
 }
