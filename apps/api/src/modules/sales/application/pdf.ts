@@ -19,42 +19,42 @@ type Json = Record<string, unknown>;
 
 export interface PdfQuotation {
   quotation: { number: string; status: string; effective_status: string };
-  version: {
-    version: number;
-    issue_date: string;
-    valid_until: string;
-    prices_include_tax: boolean;
-    place_of_supply: string | null;
-    supply_type: string;
-    supplier: Json;
-    customer: Json;
-    subtotal: string;
-    discount_total: string;
-    taxable_total: string;
-    tax_totals: { type: string; rate: string; amount: string }[];
+  version: PdfSnapshot & { version: number; valid_until: string; created_at: Date };
+}
+
+/** The stored snapshot of any sales or billing document. */
+export interface PdfSnapshot {
+  issue_date: string;
+  prices_include_tax: boolean;
+  place_of_supply: string | null;
+  supply_type: string;
+  supplier: Json;
+  customer: Json;
+  subtotal: string;
+  discount_total: string;
+  taxable_total: string;
+  tax_totals: { type: string; rate: string; amount: string }[];
+  tax_total: string;
+  round_off: string;
+  grand_total: string;
+  terms: string | null;
+  notes: string | null;
+  items: {
+    position: number;
+    name: string;
+    description: string | null;
+    hsn_sac: string | null;
+    unit: string;
+    quantity: string;
+    unit_price: string;
+    gross: string;
+    line_discount: string;
+    document_discount: string;
+    taxable: string;
+    gst_rate: string;
     tax_total: string;
-    round_off: string;
-    grand_total: string;
-    terms: string | null;
-    notes: string | null;
-    created_at: Date;
-    items: {
-      position: number;
-      name: string;
-      description: string | null;
-      hsn_sac: string | null;
-      unit: string;
-      quantity: string;
-      unit_price: string;
-      gross: string;
-      line_discount: string;
-      document_discount: string;
-      taxable: string;
-      gst_rate: string;
-      tax_total: string;
-      total: string;
-    }[];
-  };
+    total: string;
+  }[];
 }
 
 /** Indian digit grouping (12,34,567.89) on a decimal string; no floats involved. */
@@ -132,13 +132,77 @@ function addressLines(a: Json | null | undefined): string[] {
   ].filter((l): l is string => Boolean(l));
 }
 
+/** What every sales and billing PDF shows. Values come from the stored snapshot. */
+export interface PdfDocumentSpec {
+  title: string;
+  /** Rows under the title, e.g. ["Invoice no.", "INV/26-27/00001"]. */
+  meta: [string, string][];
+  stamp?: { text: string; color: string } | null;
+  issueDate: Date | string;
+  number: string;
+  footer: string;
+  data: PdfSnapshot;
+  branding?: PdfBranding | null;
+  /** Extra boxes after the totals (amount paid, balance due, payment instructions). */
+  summary?: [string, string, boolean?][];
+  sections?: [string, string | null][];
+  signature?: boolean;
+  showReverseCharge?: boolean;
+  reverseCharge?: boolean;
+}
+
+export interface PdfBranding {
+  accent_color?: string | null;
+  logo_data_url?: string | null;
+  footer_text?: string | null;
+}
+
 export function renderQuotationPdf(data: PdfQuotation): Promise<Buffer> {
   const { quotation: q, version: v } = data;
+  const stamp =
+    q.effective_status !== "sent" && q.effective_status !== "draft"
+      ? {
+          text: q.effective_status.toUpperCase(),
+          color: q.effective_status === "accepted" ? "#1a7f37" : "#b42318",
+        }
+      : null;
+  return renderDocumentPdf({
+    title: "QUOTATION",
+    meta: [
+      ["Number", q.number],
+      ["Version", String(v.version)],
+      ["Date", v.issue_date],
+      ["Valid until", v.valid_until],
+    ],
+    stamp,
+    issueDate: v.created_at,
+    number: q.number,
+    footer: `${q.number} · version ${v.version} · computer-generated quotation, no signature required`,
+    data: v,
+    sections: [
+      ["Terms and conditions", v.terms],
+      ["Notes", v.notes],
+    ],
+  });
+}
+
+function logoImage(dataUrl: string | null | undefined): Buffer | null {
+  const m = dataUrl ? /^data:image\/(png|jpeg);base64,(.+)$/.exec(dataUrl) : null;
+  return m ? Buffer.from(m[2]!, "base64") : null;
+}
+
+export function renderDocumentPdf(spec: PdfDocumentSpec): Promise<Buffer> {
+  const v = spec.data;
+  const accent = spec.branding?.accent_color ?? "#111111";
   const doc = new PDFDocument({
     size: "A4",
     margins: { top: 40, bottom: 50, left: 40, right: 40 },
     bufferPages: true,
-    info: { Title: `Quotation ${q.number}`, Creator: "VEYRA Sales", CreationDate: new Date(v.created_at) },
+    info: {
+      Title: `${spec.title} ${spec.number}`,
+      Creator: "VEYRA Sales",
+      CreationDate: new Date(spec.issueDate),
+    },
   });
   doc.registerFont("regular", FONT.regular);
   doc.registerFont("bold", FONT.bold);
@@ -158,32 +222,34 @@ export function renderQuotationPdf(data: PdfQuotation): Promise<Buffer> {
   const gray = "#555555";
 
   // ---- header
+  let headerTop = 40;
+  const logo = logoImage(spec.branding?.logo_data_url);
+  if (logo) {
+    try {
+      doc.image(logo, left, 40, { fit: [120, 40] });
+      headerTop = 86;
+    } catch {
+      // An unreadable logo must never block a financial document.
+    }
+  }
   doc
     .font("bold")
     .fontSize(16)
     .fillColor("#111111")
-    .text(String(supplier.legal_name ?? supplier.name), left, 40, { width: width * 0.6 });
+    .text(String(supplier.legal_name ?? supplier.name), left, headerTop, { width: width * 0.6 });
   doc.font("regular").fontSize(9).fillColor(gray);
   for (const l of addressLines(supplier.address as Json)) doc.text(l, { width: width * 0.6 });
   doc.text(supplier.gstin ? `GSTIN: ${supplier.gstin}` : "Not registered under GST", { width: width * 0.6 });
-  doc.font("bold").fontSize(18).fillColor("#111111").text("QUOTATION", left, 40, { width, align: "right" });
+  doc.font("bold").fontSize(18).fillColor(accent).text(spec.title, left, 40, { width, align: "right" });
   doc.font("regular").fontSize(9).fillColor(gray);
-  const meta: [string, string][] = [
-    ["Number", q.number],
-    ["Version", String(v.version)],
-    ["Date", v.issue_date],
-    ["Valid until", v.valid_until],
-  ];
   let y = 64;
-  for (const [k, val] of meta) {
+  for (const [k, val] of spec.meta) {
     doc.text(`${k}: ${val}`, left, y, { width, align: "right" });
     y += 12;
   }
-  if (q.effective_status !== "sent" && q.effective_status !== "draft") {
-    doc
-      .font("bold")
-      .fillColor(q.effective_status === "accepted" ? "#1a7f37" : "#b42318")
-      .text(q.effective_status.toUpperCase(), left, y, { width, align: "right" });
+  if (spec.stamp) {
+    doc.font("bold").fillColor(spec.stamp.color).text(spec.stamp.text, left, y, { width, align: "right" });
+    y += 12;
   }
   y = Math.max(doc.y, y) + 18;
 
@@ -224,6 +290,11 @@ export function renderQuotationPdf(data: PdfQuotation): Promise<Buffer> {
       .fillColor(gray)
       .text(`Supply type: ${v.supply_type.replace(/_/g, " ")}`);
   if (v.prices_include_tax) doc.fontSize(9).fillColor(gray).text("Prices include tax");
+  if (spec.showReverseCharge)
+    doc
+      .fontSize(9)
+      .fillColor(gray)
+      .text(`Tax payable on reverse charge: ${spec.reverseCharge ? "Yes" : "No"}`);
   if (customer.shipping_address) {
     doc
       .font("bold")
@@ -249,6 +320,7 @@ export function renderQuotationPdf(data: PdfQuotation): Promise<Buffer> {
   ];
   const header = () => {
     doc.rect(left, y, width, 18).fill("#f2f4f7");
+    doc.rect(left, y, 3, 18).fill(accent);
     let x = left;
     doc.font("bold").fontSize(8).fillColor("#333333");
     for (const c of cols) {
@@ -333,11 +405,21 @@ export function renderQuotationPdf(data: PdfQuotation): Promise<Buffer> {
     .text(amountInWords(v.grand_total), left, y + 2, { width });
   y = doc.y + 14;
 
-  // ---- terms and notes
-  for (const [title, body] of [
-    ["Terms and conditions", v.terms],
-    ["Notes", v.notes],
-  ] as const) {
+  if (spec.summary?.length) {
+    for (const [label, value, strong] of spec.summary) {
+      doc
+        .font(strong ? "bold" : "regular")
+        .fontSize(strong ? 10.5 : 9)
+        .fillColor(strong ? accent : "#111111");
+      doc.text(label, labelX, y, { width: 140 });
+      doc.text(formatIndian(value), labelX + 140, y, { width: 110, align: "right" });
+      y += strong ? 16 : 13;
+    }
+    y += 8;
+  }
+
+  // ---- terms, notes, payment instructions
+  for (const [title, body] of spec.sections ?? []) {
     if (!body) continue;
     if (y > doc.page.height - 120) {
       doc.addPage();
@@ -352,6 +434,23 @@ export function renderQuotationPdf(data: PdfQuotation): Promise<Buffer> {
     y = doc.y + 12;
   }
 
+  if (spec.signature) {
+    if (y > doc.page.height - 120) {
+      doc.addPage();
+      y = 40;
+    }
+    y += 24;
+    doc
+      .font("regular")
+      .fontSize(9)
+      .fillColor("#111111")
+      .text(`For ${String(supplier.legal_name ?? supplier.name)}`, left, y, { width, align: "right" });
+    doc
+      .fontSize(8.5)
+      .fillColor(gray)
+      .text("Authorised signatory", left, y + 34, { width, align: "right" });
+  }
+
   // ---- footer on every page
   const range = doc.bufferedPageRange();
   for (let i = range.start; i < range.start + range.count; i++) {
@@ -359,12 +458,8 @@ export function renderQuotationPdf(data: PdfQuotation): Promise<Buffer> {
     const fy = doc.page.height - 36;
     doc.page.margins.bottom = 0;
     doc.font("regular").fontSize(7.5).fillColor("#888888");
-    doc.text(
-      `${q.number} · version ${v.version} · computer-generated quotation, no signature required`,
-      left,
-      fy,
-      { width: width - 60 },
-    );
+    const footer = spec.branding?.footer_text ? `${spec.branding.footer_text} · ${spec.footer}` : spec.footer;
+    doc.text(footer, left, fy, { width: width - 60, lineBreak: false, ellipsis: true });
     doc.text(`Page ${i - range.start + 1} of ${range.count}`, left, fy, { width, align: "right" });
   }
   doc.end();

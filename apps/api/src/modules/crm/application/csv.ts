@@ -12,7 +12,8 @@ export function csvCell(value: unknown): string {
   if (value === null || value === undefined) return "";
   let text =
     value instanceof Date ? value.toISOString() : Array.isArray(value) ? value.join("; ") : String(value);
-  if (FORMULA_START.test(text)) text = `'${text}`;
+  // A plain (possibly negative) number is not a formula; anything else starting with = + - @ is neutralised.
+  if (FORMULA_START.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) || text !== text.trim() ? `"${text.replace(/"/g, '""')}"` : text;
 }
 

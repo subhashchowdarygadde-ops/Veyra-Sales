@@ -16,6 +16,18 @@ const EnvSchema = z.object({
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(300),
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
   DB_POOL_MAX: z.coerce.number().int().positive().default(10),
+  /** none: emails stay queued (shown as "queued" in the app). smtp: delivered through SMTP_URL. */
+  EMAIL_TRANSPORT: z.enum(["none", "smtp"]).default("none"),
+  /** e.g. smtps://user:pass@email-smtp.ap-south-1.amazonaws.com:465 */
+  SMTP_URL: z.string().url().optional(),
+  EMAIL_FROM: z.string().email().default("no-reply@example.com"),
+  /** Run the email delivery and reminder jobs inside this process. */
+  JOBS_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+  /** Hour of the day (in UTC) to run scheduled payment reminders. 3:30 UTC = 9:00 IST. */
+  REMINDER_HOUR_UTC: z.coerce.number().int().min(0).max(23).default(3),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 });
 
@@ -29,6 +41,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   if (parsed.data.NODE_ENV === "production" && parsed.data.SESSION_SECRET.startsWith("replace-")) {
     throw new Error("SESSION_SECRET must be set to a real secret in production");
+  }
+  if (parsed.data.EMAIL_TRANSPORT === "smtp" && !parsed.data.SMTP_URL) {
+    throw new Error("SMTP_URL is required when EMAIL_TRANSPORT=smtp");
   }
   return parsed.data;
 }
