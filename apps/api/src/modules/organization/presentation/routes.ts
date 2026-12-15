@@ -14,7 +14,7 @@ import { newToken } from "../../../shared/ids.js";
 import type { IdentityService } from "../../identity/index.js";
 import { withTenant, type Db } from "../../../shared/db.js";
 import { loadGrants } from "../application/authorization.js";
-import type { GstRegistrationService } from "../application/gst-registration-service.js";
+import type { TaxRegistrationService } from "../application/tax-registration-service.js";
 import type { MemberService } from "../application/member-service.js";
 import type { OrganizationService } from "../application/organization-service.js";
 import type { RoleService } from "../application/role-service.js";
@@ -26,7 +26,7 @@ export interface OrganizationRouteDeps {
   members: MemberService;
   roles: RoleService;
   teams: TeamService;
-  gst: GstRegistrationService;
+  taxRegistrations: TaxRegistrationService;
   identity: IdentityService;
   cookies: SessionCookieOptions;
   webPublicUrl: string;
@@ -44,19 +44,24 @@ const Timezone = z.string().refine((tz) => {
   }
 }, "Unknown IANA timezone");
 
+const TaxRegime = z.enum(["in_gst", "vat", "us_sales_tax", "none"]);
+
+/** Country is required at onboarding; everything else defaults from its country pack. */
 const OrgFields = {
   legal_name: z.string().trim().min(1).max(200),
   display_name: z.string().trim().min(1).max(200),
-  country: z
+  country: z.string().regex(/^[A-Z]{2}$/),
+  timezone: Timezone.optional(),
+  locale: z
     .string()
-    .regex(/^[A-Z]{2}$/)
-    .default("IN"),
-  timezone: Timezone.default("Asia/Kolkata"),
+    .regex(/^[a-z]{2,3}(-[A-Z]{2})?$/)
+    .optional(),
   default_currency: z
     .string()
     .regex(/^[A-Z]{3}$/)
-    .default("INR"),
-  fy_start_month: z.number().int().min(1).max(12).default(4),
+    .optional(),
+  fy_start_month: z.number().int().min(1).max(12).optional(),
+  tax_regime: TaxRegime.optional(),
 };
 
 export const organizationRoutes: FastifyPluginAsync<OrganizationRouteDeps> = async (app, deps) => {
@@ -68,7 +73,16 @@ export const organizationRoutes: FastifyPluginAsync<OrganizationRouteDeps> = asy
     {
       schema: {
         tags: ["organization"],
-        body: z.object({ slug: z.string().regex(/^[a-z0-9-]{3,48}$/), ...OrgFields }).strict(),
+        body: z
+          .object({
+            slug: z.string().regex(/^[a-z0-9-]{3,48}$/),
+            ...OrgFields,
+            standard_tax_rate: z
+              .string()
+              .regex(/^\d{1,2}(\.\d{1,4})?$/)
+              .optional(),
+          })
+          .strict(),
       },
     },
     async (req, reply) => {
@@ -109,7 +123,14 @@ export const organizationRoutes: FastifyPluginAsync<OrganizationRouteDeps> = asy
   r.patch(
     "/organization",
     { schema: { tags: ["organization"], body: z.object(OrgFields).partial().strict() } },
-    async (req) => ok(req, await deps.organizations.update(requireTenant(req), req.body)),
+    async (req) =>
+      ok(
+        req,
+        await deps.organizations.update(
+          requireTenant(req),
+          Object.fromEntries(Object.entries(req.body).filter(([, v]) => v !== undefined)),
+        ),
+      ),
   );
 
   r.get("/me/permissions", { schema: { tags: ["organization"] } }, async (req) => {
@@ -118,24 +139,43 @@ export const organizationRoutes: FastifyPluginAsync<OrganizationRouteDeps> = asy
     return ok(req, grants.toJSON());
   });
 
-  // ------------------------------------------------------------ GST registrations
-  r.get("/gst-registrations", { schema: { tags: ["organization"] } }, async (req) =>
-    ok(req, await deps.gst.list(requireTenant(req))),
+  // ------------------------------------------------------------ tax registrations
+  r.get("/tax-registrations", { schema: { tags: ["organization"] } }, async (req) =>
+    ok(req, await deps.taxRegistrations.list(requireTenant(req))),
   );
   r.post(
-    "/gst-registrations",
+    "/tax-registrations",
     {
       schema: {
         tags: ["organization"],
         body: z
           .object({
-            gstin: z.string().trim().length(15),
+            country: z
+              .string()
+              .regex(/^[A-Z]{2}$/)
+              .optional(),
+            tax_id_type: z
+              .enum([
+                "IN_GSTIN",
+                "IN_PAN",
+                "AE_TRN",
+                "GB_VAT",
+                "US_EIN",
+                "US_SALES_TAX_PERMIT",
+                "EU_VAT",
+                "SA_VAT",
+                "VAT",
+                "OTHER",
+              ])
+              .optional(),
+            tax_id: z.string().trim().min(2).max(40),
+            region_code: z.string().trim().max(10).nullish(),
             legal_name: z.string().trim().min(1).max(200),
             trade_name: z.string().trim().max(200).nullish(),
             address_line1: z.string().trim().min(1).max(200),
             address_line2: z.string().trim().max(200).nullish(),
             city: z.string().trim().min(1).max(100),
-            postal_code: z.string().regex(/^[1-9][0-9]{5}$/, "Enter a 6-digit PIN code"),
+            postal_code: z.string().trim().max(20).nullish(),
             is_default: z.boolean().optional(),
           })
           .strict(),
@@ -143,13 +183,13 @@ export const organizationRoutes: FastifyPluginAsync<OrganizationRouteDeps> = asy
     },
     async (req, reply) => {
       reply.code(201);
-      return ok(req, await deps.gst.create(requireTenant(req), req.body));
+      return ok(req, await deps.taxRegistrations.create(requireTenant(req), req.body));
     },
   );
   r.post(
-    "/gst-registrations/:id/make-default",
+    "/tax-registrations/:id/make-default",
     { schema: { tags: ["organization"], params: IdParams } },
-    async (req) => ok(req, await deps.gst.setDefault(requireTenant(req), req.params.id)),
+    async (req) => ok(req, await deps.taxRegistrations.setDefault(requireTenant(req), req.params.id)),
   );
 
   // ------------------------------------------------------------ members & invitations

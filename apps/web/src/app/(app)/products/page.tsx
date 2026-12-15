@@ -30,7 +30,7 @@ import { LoadMore, crmStyles as s } from "@/components/crm/common";
 type TypeFilter = "" | "goods" | "service";
 
 export default function ProductsPage() {
-  const { can } = useSession();
+  const { can, pack } = useSession();
   const [q, setQ] = useState("");
   const [type, setType] = useState<TypeFilter>("");
   const [editing, setEditing] = useState<Product | "new" | null>(null);
@@ -40,7 +40,7 @@ export default function ProductsPage() {
     <>
       <PageHeader
         title="Products and services"
-        description="What you sell, with its unit, price, HSN/SAC and tax category. Quotations copy these values when a line is added."
+        description={`What you sell, with its unit, price, ${pack.itemCodeLabel ? `${pack.itemCodeLabel} ` : ""}and tax category. Quotations copy these values when a line is added.`}
         actions={
           can("product:write") ? (
             <Button variant="primary" onClick={() => setEditing("new")}>
@@ -63,7 +63,7 @@ export default function ProductsPage() {
         <Input
           className={s.search}
           type="search"
-          placeholder="Search name, SKU, HSN/SAC"
+          placeholder={`Search name, SKU${pack.itemCodeLabel ? `, ${pack.itemCodeLabel}` : ""}`}
           aria-label="Search products"
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -84,7 +84,7 @@ export default function ProductsPage() {
             <tr>
               <th>Name</th>
               <th>Type</th>
-              <th>HSN/SAC</th>
+              <th>{pack.itemCodeLabel ?? "Item code"}</th>
               <th>Unit</th>
               <th style={{ textAlign: "right" }}>Selling price</th>
               <th>Tax</th>
@@ -103,10 +103,10 @@ export default function ProductsPage() {
                 </span>
               </td>
               <td>{p.type === "service" ? "Service" : "Goods"}</td>
-              <td>{p.hsn_sac ?? <span className="muted">—</span>}</td>
+              <td>{p.item_code ?? <span className="muted">—</span>}</td>
               <td>{p.unit}</td>
               <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                {formatMoney(p.selling_price)}
+                {formatMoney(p.selling_price, p.currency)}
               </td>
               <td>{p.tax_category_name}</td>
               <td>{p.is_active ? <Badge tone="success">Active</Badge> : <Badge>Inactive</Badge>}</td>
@@ -148,6 +148,7 @@ function ProductDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const { org, pack } = useSession();
   const taxes = useResource<TaxCategory[]>("/tax-categories");
   const categories = useResource<{ id: string; name: string }[]>("/product-categories");
   const { run, busy, error, fieldErrors } = useSubmit();
@@ -160,7 +161,7 @@ function ProductDialog({
     description: product?.description ?? "",
     category_id: product?.category_id ?? "",
     unit: product?.unit ?? "NOS",
-    hsn_sac: product?.hsn_sac ?? "",
+    item_code: product?.item_code ?? "",
     selling_price: strip(product?.selling_price),
     cost_price: strip(product?.cost_price),
     tax_category_id: product?.tax_category_id ?? "",
@@ -185,7 +186,7 @@ function ProductDialog({
         ? apiPatch(`/products/${product.id}`, {
             ...body,
             sku: f.sku || null,
-            hsn_sac: f.hsn_sac || null,
+            item_code: f.item_code || null,
             description: f.description || null,
           })
         : apiPost("/products", dropEmpty(body));
@@ -221,17 +222,28 @@ function ProductDialog({
           <Input id="p-sku" value={f.sku} onChange={(e) => set("sku", e.target.value)} />
         </Field>
         <Field
-          label={f.type === "service" ? "SAC" : "HSN"}
+          label={
+            pack.country === "IN"
+              ? f.type === "service"
+                ? "SAC"
+                : "HSN"
+              : `${pack.itemCodeLabel ?? "Item code"} (optional)`
+          }
           htmlFor="p-hsn"
-          hint={f.type === "service" ? "6 digits starting with 99" : "4, 6 or 8 digits"}
-          error={fieldErrors.hsn_sac}
+          hint={
+            pack.country === "IN"
+              ? f.type === "service"
+                ? "6 digits starting with 99"
+                : "4, 6 or 8 digits"
+              : "Customs or product classification code, if you print one"
+          }
+          error={fieldErrors.item_code}
         >
           <Input
             id="p-hsn"
-            inputMode="numeric"
-            value={f.hsn_sac}
-            onChange={(e) => set("hsn_sac", e.target.value)}
-            invalid={Boolean(fieldErrors.hsn_sac)}
+            value={f.item_code}
+            onChange={(e) => set("item_code", e.target.value)}
+            invalid={Boolean(fieldErrors.item_code)}
           />
         </Field>
         <Field label="Unit" htmlFor="p-unit">
@@ -241,7 +253,11 @@ function ProductDialog({
             ))}
           </Select>
         </Field>
-        <Field label="Selling price (₹)" htmlFor="p-price" error={fieldErrors.selling_price}>
+        <Field
+          label={`Selling price (${product?.currency ?? org?.default_currency ?? "INR"})`}
+          htmlFor="p-price"
+          error={fieldErrors.selling_price}
+        >
           <Input
             id="p-price"
             inputMode="decimal"
@@ -252,7 +268,7 @@ function ProductDialog({
         </Field>
         {canSeeCost ? (
           <Field
-            label="Cost price (₹)"
+            label={`Cost price (${product?.currency ?? org?.default_currency ?? "INR"})`}
             htmlFor="p-cost"
             hint="Visible only to roles with cost access"
             error={fieldErrors.cost_price}

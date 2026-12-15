@@ -53,11 +53,22 @@ export async function seedOrg(appUrl: string, slug: string) {
       `${slug}@example.test`,
       slug,
     ]);
-    await c.query("INSERT INTO organizations (id, slug, legal_name, display_name) VALUES ($1, $2, $3, $3)", [
-      orgId,
-      slug,
-      slug,
-    ]);
+    // An India GST organization. Since 0005_global, country, timezone, currency and financial year
+    // have no defaults (the API fills them from the country pack); before it, the defaults apply.
+    const global = await c.query(
+      "SELECT 1 FROM information_schema.columns WHERE table_name = 'organizations' AND column_name = 'tax_regime'",
+    );
+    if (global.rowCount)
+      await c.query(
+        `INSERT INTO organizations (id, slug, legal_name, display_name, country, timezone, locale, default_currency,
+           fy_start_month, tax_regime) VALUES ($1, $2, $3, $3, 'IN', 'Asia/Kolkata', 'en-IN', 'INR', 4, 'in_gst')`,
+        [orgId, slug, slug],
+      );
+    else
+      await c.query(
+        "INSERT INTO organizations (id, slug, legal_name, display_name) VALUES ($1, $2, $3, $3)",
+        [orgId, slug, slug],
+      );
     await c.query("INSERT INTO organization_members (id, organization_id, user_id) VALUES ($1, $2, $3)", [
       memberId,
       orgId,

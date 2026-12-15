@@ -91,8 +91,8 @@ export default function PaymentPage() {
                     </td>
                     <td>{formatDate(a.issue_date)}</td>
                     <td>{formatDate(a.allocated_on)}</td>
-                    <td style={numCell}>{formatMoney(a.grand_total)}</td>
-                    <td style={numCell}>{formatMoney(a.amount)}</td>
+                    <td style={numCell}>{formatMoney(a.grand_total, p.currency)}</td>
+                    <td style={numCell}>{formatMoney(a.amount, p.currency)}</td>
                   </tr>
                 ))}
               </Table>
@@ -114,7 +114,7 @@ export default function PaymentPage() {
                         {r.reference ? ` · ${r.reference}` : ""}
                       </span>
                     </span>
-                    <span>{formatMoney(r.amount)}</span>
+                    <span>{formatMoney(r.amount, p.currency)}</span>
                   </li>
                 ))}
               </ul>
@@ -168,6 +168,7 @@ export default function PaymentPage() {
         path={`/payments/${p.id}/allocations`}
         companyId={p.company_id}
         available={p.unallocated}
+        currency={p.currency}
         title={`Apply ${p.number} to invoices`}
       />
       <RefundDialog
@@ -176,6 +177,7 @@ export default function PaymentPage() {
         onDone={() => done("Refund recorded.")}
         path={`/payments/${p.id}/refunds`}
         available={p.unallocated}
+        currency={p.currency}
       />
       <ReasonDialog
         open={modal === "reverse"}

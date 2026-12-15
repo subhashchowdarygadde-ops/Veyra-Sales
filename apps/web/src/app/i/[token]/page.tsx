@@ -4,7 +4,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApiError, apiGet } from "@/lib/api";
 import { INVOICE_STATUS, methodLabel, type InvoiceEffectiveStatus, type PaymentMethod } from "@/lib/billing";
-import { formatDate, formatMoney } from "@/lib/format";
+import { formatDate, formatMoney, setFormatLocale } from "@/lib/format";
 import type { DocTotals } from "@/lib/sales";
 import { Actions, Alert, Badge, ButtonLink, Loading } from "@/components/ui";
 import { DocumentView, salesStyles as s } from "@/components/sales/document-view";
@@ -32,7 +32,11 @@ export default function PublicInvoicePage() {
 
   useEffect(() => {
     apiGet<PublicInvoice>(`/public/invoices/${token}`)
-      .then(setInv)
+      .then((d) => {
+        // Amounts and dates follow the seller's locale, as on the PDF.
+        setFormatLocale(d.supplier.locale ?? "en");
+        setInv(d);
+      })
       .catch((e) =>
         setLoadError(
           e instanceof ApiError && e.status === 404

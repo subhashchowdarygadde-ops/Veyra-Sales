@@ -23,7 +23,8 @@ const BILLING_TABLES = [
 
 beforeAll(async () => {
   urls = await freshDatabase("veyra_sales_billingtest");
-  await migrateDown({ ownerUrl: urls.owner, log: () => {} });
+  await migrateDown({ ownerUrl: urls.owner, log: () => {} }); // 0005
+  await migrateDown({ ownerUrl: urls.owner, log: () => {} }); // 0004
   a = await seedOrg(urls.app, "billing-a"); // exists before 0004
   await migrateUp({ ownerUrl: urls.owner, appPassword: "test-app-password", log: () => {} });
   b = await seedOrg(urls.app, "billing-b");
@@ -32,7 +33,7 @@ beforeAll(async () => {
 async function company(c: pg.Client, org: { orgId: string; memberId: string }) {
   const id = randomUUID();
   await c.query(
-    "INSERT INTO companies (id, organization_id, name, owner_member_id) VALUES ($1, $2, $3, $4)",
+    "INSERT INTO companies (id, organization_id, name, owner_member_id, country) VALUES ($1, $2, $3, $4, 'IN')",
     [id, org.orgId, `Co ${id.slice(0, 6)}`, org.memberId],
   );
   return id;
@@ -49,8 +50,9 @@ async function issuedInvoice(
   await c.query(
     `INSERT INTO invoices (id, organization_id, number, financial_year, status, company_id, owner_member_id, issue_date,
        due_date, payment_terms_days, supplier, customer, subtotal, discount_total, taxable_total, tax_totals, tax_total,
-       round_off, grand_total, balance_due, issued_at)
-     VALUES ($1,$2,$3,'2026-27','issued',$4,$5,'2026-12-01','2026-12-31',30,'{}','{}',1000,0,1000,'[]',180,0,1180,1180,now())`,
+       round_off, grand_total, balance_due, issued_at, currency, tax_regime, tax_treatment)
+     VALUES ($1,$2,$3,'2026-27','issued',$4,$5,'2026-12-01','2026-12-31',30,'{}','{}',1000,0,1000,'[]',180,0,1180,1180,now(),
+             'INR','in_gst','regular')`,
     [id, org.orgId, number, companyId, org.memberId],
   );
   return id;
@@ -103,8 +105,8 @@ describe("billing schema (0004)", () => {
         c.query(
           `INSERT INTO invoices (id, organization_id, number, financial_year, status, company_id, owner_member_id, issue_date,
              due_date, payment_terms_days, supplier, customer, subtotal, discount_total, taxable_total, tax_totals, tax_total,
-             round_off, grand_total, balance_due)
-           VALUES ($1,$2,'X/1','2026-27','draft',$3,$4,'2026-12-01','2026-12-31',30,'{}','{}',1,0,1,'[]',0,0,1,1)`,
+             round_off, grand_total, balance_due, currency, tax_regime, tax_treatment)
+           VALUES ($1,$2,'X/1','2026-27','draft',$3,$4,'2026-12-01','2026-12-31',30,'{}','{}',1,0,1,'[]',0,0,1,1,'INR','in_gst','regular')`,
           [randomUUID(), a.orgId, co, a.memberId],
         ),
       ).rejects.toThrow(/check constraint/);
@@ -138,8 +140,8 @@ describe("billing schema (0004)", () => {
       const invoiceId = await issuedInvoice(c, a, co, "INV/26-27/00003");
       const paymentId = randomUUID();
       await c.query(
-        `INSERT INTO payments (id, organization_id, number, company_id, payment_date, amount, method, unallocated)
-         VALUES ($1,$2,'RCT/26-27/00001',$3,'2026-12-10',100,'upi',100)`,
+        `INSERT INTO payments (id, organization_id, number, company_id, payment_date, amount, method, unallocated, currency)
+         VALUES ($1,$2,'RCT/26-27/00001',$3,'2026-12-10',100,'upi',100,'INR')`,
         [paymentId, a.orgId, co],
       );
       await c.query(
@@ -176,8 +178,8 @@ describe("billing schema (0004)", () => {
         const co = await company(c, b);
         const pid = randomUUID();
         await c.query(
-          `INSERT INTO payments (id, organization_id, number, company_id, payment_date, amount, method, unallocated)
-           VALUES ($1,$2,'RCT/26-27/00001',$3,'2026-12-10',100,'upi',100)`,
+          `INSERT INTO payments (id, organization_id, number, company_id, payment_date, amount, method, unallocated, currency)
+           VALUES ($1,$2,'RCT/26-27/00001',$3,'2026-12-10',100,'upi',100,'INR')`,
           [pid, b.orgId, co],
         );
         await c.query(

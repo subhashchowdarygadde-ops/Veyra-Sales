@@ -1,57 +1,103 @@
 /**
- * Display formatting. Amounts arrive from the API as decimal strings and are formatted as strings:
- * they are never converted to JavaScript numbers, so no rounding error can appear on screen.
+ * Display formatting. Amounts arrive from the API as decimal strings and are passed to Intl as
+ * strings: they are never converted to JavaScript numbers, so no rounding error can appear.
  */
-const SYMBOL: Record<string, string> = { INR: "₹", USD: "$", EUR: "€", GBP: "£", AED: "AED " };
+import { formatAmount, formatMoney as packMoney } from "@veyra-sales/country-packs";
+import { getCurrency, isSupportedCurrency } from "@veyra-sales/money";
 
-/** Indian digit grouping: 12,34,56,789.00 */
-function groupIndian(int: string): string {
-  if (int.length <= 3) return int;
-  const last3 = int.slice(-3);
-  const rest = int.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",");
-  return `${rest},${last3}`;
+/**
+ * Locale used for numbers and dates. The session sets it from the organization (en-IN, en-GB,
+ * en-AE, en-US...); public pages set it from the document's supplier.
+ */
+let LOCALE = "en-IN";
+let TIME_ZONE: string | undefined;
+export function setFormatLocale(locale: string, timeZone?: string) {
+  LOCALE = locale;
+  TIME_ZONE = timeZone;
 }
+export const formatLocale = () => LOCALE;
 
-export function formatMoney(value: string | null | undefined, currency = "INR"): string {
+/**
+ * Amount in its currency, e.g. ₹1,23,456.00, £1,234.50, AED 2,625.00, ¥1,000, KWD 1.500.
+ * The currency is always explicit: amounts in different currencies are never mixed or converted.
+ */
+export function formatMoney(value: string | null | undefined, currency: string): string {
   if (value === null || value === undefined || value === "") return "—";
-  const negative = value.startsWith("-");
-  const [int = "0", frac = ""] = value.replace(/^-/, "").split(".");
-  const grouped = currency === "INR" ? groupIndian(int) : int.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return `${negative ? "-" : ""}${SYMBOL[currency] ?? `${currency} `}${grouped}.${frac.padEnd(2, "0").slice(0, 2)}`;
+  if (!isSupportedCurrency(currency)) return `${currency} ${value}`;
+  return packMoney(value, currency, LOCALE);
 }
 
-/** Compact amount for dense places like board columns: ₹4.5L, ₹1.2Cr. Display only. */
-export function formatMoneyShort(value: string, currency = "INR"): string {
-  if (currency !== "INR") return formatMoney(value, currency);
-  const int = value.split(".")[0]!.replace("-", "");
-  const digits = int.length;
-  const scaled = (div: number, unit: string) => {
-    const whole = int.slice(0, digits - div);
-    const dec = int.slice(digits - div, digits - div + 1);
-    return `₹${whole}${dec && dec !== "0" ? `.${dec}` : ""}${unit}`;
-  };
-  if (digits > 7) return scaled(7, "Cr");
-  if (digits > 5) return scaled(5, "L");
-  return formatMoney(value, currency);
+/** Number at the currency's precision without a symbol (for tables with a currency column). */
+export function formatPlain(value: string | null | undefined, currency: string): string {
+  if (value === null || value === undefined || value === "") return "—";
+  return isSupportedCurrency(currency) ? formatAmount(value, currency, LOCALE) : value;
 }
 
-export const formatDate = (iso: string | null | undefined) =>
-  iso
-    ? new Date(iso.length === 10 ? `${iso}T00:00:00` : iso).toLocaleDateString("en-IN", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })
-    : "—";
+/**
+ * Compact amount for dense places like board columns: ₹1.3L, £125K. Amounts under 100,000 are
+ * shown in full. Display only.
+ */
+export function formatMoneyShort(value: string, currency: string): string {
+  const digits = value.replace(/^-/, "").split(".")[0]!.length;
+  if (!isSupportedCurrency(currency) || digits < 6) return formatMoney(value, currency);
+  return new Intl.NumberFormat(LOCALE, {
+    style: "currency",
+    currency,
+    notation: "compact",
+    maximumFractionDigits: 1,
+    minimumFractionDigits: 0,
+  }).format(value as unknown as number);
+}
+
+/** Several per-currency amounts on one line: "₹1,000.00 · $20.00". Never summed. */
+export function formatMoneyList(values: { currency: string; value: string }[], short = false): string {
+  if (values.length === 0) return "—";
+  return values
+    .map((v) => (short ? formatMoneyShort(v.value, v.currency) : formatMoney(v.value, v.currency)))
+    .join(" · ");
+}
+
+/** Decimal places of a currency (INR 2, JPY 0, KWD 3). */
+export const minorUnits = (currency: string) =>
+  isSupportedCurrency(currency) ? getCurrency(currency).minorUnits : 2;
+
+/** Calendar dates (YYYY-MM-DD) are shown as they are, never shifted by the browser's timezone. */
+export const formatDate = (iso: string | null | undefined) => {
+  if (!iso) return "—";
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (m)
+    return new Intl.DateTimeFormat(LOCALE, {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))));
+  return new Intl.DateTimeFormat(LOCALE, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: TIME_ZONE,
+  }).format(new Date(iso));
+};
 
 export const formatDateTime = (iso: string | null | undefined) =>
   iso
-    ? new Date(iso).toLocaleString("en-IN", {
+    ? new Intl.DateTimeFormat(LOCALE, {
         day: "numeric",
         month: "short",
         hour: "numeric",
         minute: "2-digit",
-      })
+        timeZone: TIME_ZONE,
+      }).format(new Date(iso))
+    : "—";
+
+export const formatTimestamp = (iso: string | null | undefined) =>
+  iso
+    ? new Intl.DateTimeFormat(LOCALE, {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: TIME_ZONE,
+      }).format(new Date(iso))
     : "—";
 
 export const fullName = (p: { first_name: string; last_name?: string | null }) =>

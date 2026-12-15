@@ -47,6 +47,7 @@ async function taxCategory(c: pg.Client, orgId: string, name: string) {
 beforeAll(async () => {
   urls = await freshDatabase("veyra_sales_salestest");
   // Org "a" exists before 0003 is applied, to prove the migration seeds defaults for existing tenants.
+  await migrateDown({ ownerUrl: urls.owner, log: () => {} }); // 0005
   await migrateDown({ ownerUrl: urls.owner, log: () => {} }); // 0004
   await migrateDown({ ownerUrl: urls.owner, log: () => {} }); // 0003
   a = await seedOrg(urls.app, "sales-a");
@@ -71,23 +72,63 @@ describe("sales schema (0003)", () => {
       const r = await c.query<{
         name: string;
         kind: string;
-        gst_rate: string | null;
+        reporting_code: string | null;
+        components: unknown;
         effective_from: string | null;
       }>(
-        `SELECT tc.name, tc.kind, tr.gst_rate::text, tr.effective_from::text
+        `SELECT tc.name, tc.kind, tc.reporting_code, tr.components, tr.effective_from::text
            FROM tax_categories tc LEFT JOIN tax_rates tr ON tr.tax_category_id = tc.id ORDER BY tc.name`,
       );
       return { settings: s.rows, rates: r.rows };
     });
     expect(rows.settings).toEqual([{ quotation_prefix: "QT", quotation_validity_days: 30 }]);
+    // Seeded by 0003, then carried into the regime-neutral model by 0005 (rates as components,
+    // nil-rated and non-GST as zero-rated and out-of-scope with their GST reporting codes).
+    const gst = (rate: string) => [{ code: "GST", rate }];
     expect(rows.rates).toEqual([
-      { name: "Exempt", kind: "exempt", gst_rate: null, effective_from: null },
-      { name: "GST 0%", kind: "taxable", gst_rate: "0.0000", effective_from: "2025-09-22" },
-      { name: "GST 18%", kind: "taxable", gst_rate: "18.0000", effective_from: "2025-09-22" },
-      { name: "GST 40%", kind: "taxable", gst_rate: "40.0000", effective_from: "2025-09-22" },
-      { name: "GST 5%", kind: "taxable", gst_rate: "5.0000", effective_from: "2025-09-22" },
-      { name: "Nil rated", kind: "nil_rated", gst_rate: null, effective_from: null },
-      { name: "Non-GST", kind: "non_gst", gst_rate: null, effective_from: null },
+      { name: "Exempt", kind: "exempt", reporting_code: null, components: null, effective_from: null },
+      {
+        name: "GST 0%",
+        kind: "taxable",
+        reporting_code: null,
+        components: gst("0"),
+        effective_from: "2025-09-22",
+      },
+      {
+        name: "GST 18%",
+        kind: "taxable",
+        reporting_code: null,
+        components: gst("18"),
+        effective_from: "2025-09-22",
+      },
+      {
+        name: "GST 40%",
+        kind: "taxable",
+        reporting_code: null,
+        components: gst("40"),
+        effective_from: "2025-09-22",
+      },
+      {
+        name: "GST 5%",
+        kind: "taxable",
+        reporting_code: null,
+        components: gst("5"),
+        effective_from: "2025-09-22",
+      },
+      {
+        name: "Nil rated",
+        kind: "zero_rated",
+        reporting_code: "nil_rated",
+        components: null,
+        effective_from: null,
+      },
+      {
+        name: "Non-GST",
+        kind: "out_of_scope",
+        reporting_code: "non_gst",
+        components: null,
+        effective_from: null,
+      },
     ]);
   });
 
@@ -96,7 +137,7 @@ describe("sales schema (0003)", () => {
       asTenant(urls.app, a.orgId, async (c) => {
         const cat = await taxCategory(c, a.orgId, "GST 18%");
         await c.query(
-          "INSERT INTO tax_rates (id, organization_id, tax_category_id, gst_rate, effective_from) VALUES ($1, $2, $3, 12, '2026-01-01')",
+          `INSERT INTO tax_rates (id, organization_id, tax_category_id, components, effective_from) VALUES ($1, $2, $3, '[{"code":"GST","rate":"12"}]', '2026-01-01')`,
           [randomUUID(), a.orgId, cat],
         );
       }),
@@ -105,7 +146,7 @@ describe("sales schema (0003)", () => {
     await asTenant(urls.app, a.orgId, async (c) => {
       const cat = await taxCategory(c, a.orgId, "GST 18%");
       await c.query(
-        "INSERT INTO tax_rates (id, organization_id, tax_category_id, gst_rate, effective_from, effective_to) VALUES ($1, $2, $3, 12, '2024-04-01', '2025-09-22')",
+        `INSERT INTO tax_rates (id, organization_id, tax_category_id, components, effective_from, effective_to) VALUES ($1, $2, $3, '[{"code":"GST","rate":"12"}]', '2024-04-01', '2025-09-22')`,
         [randomUUID(), a.orgId, cat],
       );
     });
@@ -116,7 +157,7 @@ describe("sales schema (0003)", () => {
     await asTenant(urls.app, a.orgId, async (c) => {
       const cat = await taxCategory(c, a.orgId, "GST 18%");
       await c.query(
-        "INSERT INTO products (id, organization_id, type, name, sku, selling_price, tax_category_id) VALUES ($1, $2, 'service', 'Setup', 'SET-1', 1000, $3)",
+        "INSERT INTO products (id, organization_id, type, name, sku, selling_price, tax_category_id, currency) VALUES ($1, $2, 'service', 'Setup', 'SET-1', 1000, $3, 'INR')",
         [productId, a.orgId, cat],
       );
     });
@@ -130,7 +171,7 @@ describe("sales schema (0003)", () => {
     await expect(
       asTenant(urls.app, b.orgId, (c) =>
         c.query(
-          "INSERT INTO products (id, organization_id, type, name, selling_price, tax_category_id) VALUES ($1, $2, 'goods', 'X', 1, $3)",
+          "INSERT INTO products (id, organization_id, type, name, selling_price, tax_category_id, currency) VALUES ($1, $2, 'goods', 'X', 1, $3, 'INR')",
           [randomUUID(), b.orgId, aCat],
         ),
       ),
@@ -140,7 +181,7 @@ describe("sales schema (0003)", () => {
       asTenant(urls.app, a.orgId, async (c) => {
         const cat = await taxCategory(c, a.orgId, "GST 18%");
         await c.query(
-          "INSERT INTO products (id, organization_id, type, name, sku, selling_price, tax_category_id) VALUES ($1, $2, 'service', 'Setup 2', 'set-1', 1, $3)",
+          "INSERT INTO products (id, organization_id, type, name, sku, selling_price, tax_category_id, currency) VALUES ($1, $2, 'service', 'Setup 2', 'set-1', 1, $3, 'INR')",
           [randomUUID(), a.orgId, cat],
         );
       }),
@@ -152,8 +193,8 @@ describe("sales schema (0003)", () => {
       asTenant(urls.app, a.orgId, (c) =>
         c.query(
           `INSERT INTO document_items (id, organization_id, position, name, unit, quantity, unit_price, gross,
-             line_discount, document_discount, taxable, taxes, tax_total, total)
-           VALUES ($1, $2, 1, 'x', 'NOS', 1, 1, 1, 0, 0, 1, '[]', 0, 1)`,
+             line_discount, document_discount, taxable, taxes, tax_total, total, tax_rates)
+           VALUES ($1, $2, 1, 'x', 'NOS', 1, 1, 1, 0, 0, 1, '[]', 0, 1, '[]')`,
           [randomUUID(), a.orgId],
         ),
       ),

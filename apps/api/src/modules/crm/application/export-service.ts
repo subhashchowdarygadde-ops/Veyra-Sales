@@ -25,7 +25,8 @@ const EXPORTS: Record<ExportEntity, { permission: string; owner: string; columns
       "source",
       "status",
       "city",
-      "state_code",
+      "country",
+      "region_code",
       "score",
       "owner",
       "next_follow_up_at",
@@ -33,7 +34,7 @@ const EXPORTS: Record<ExportEntity, { permission: string; owner: string; columns
       "tags",
     ],
     sql: `SELECT l.number, l.first_name, l.last_name, l.company_name, l.email, l.phone, l.job_title, l.source, l.status,
-                 l.city, l.state_code, l.score, u.name AS owner, l.next_follow_up_at, l.created_at, {tags} AS tags
+                 l.city, l.country, l.region_code, l.score, u.name AS owner, l.next_follow_up_at, l.created_at, {tags} AS tags
             FROM leads l JOIN organization_members m ON m.id = l.owner_member_id JOIN users u ON u.id = m.user_id
            WHERE l.archived_at IS NULL AND {scope} ORDER BY l.created_at`,
   },
@@ -43,11 +44,11 @@ const EXPORTS: Record<ExportEntity, { permission: string; owner: string; columns
     columns: [
       "name",
       "legal_name",
-      "gst_treatment",
-      "gstin",
-      "pan",
-      "state_code",
+      "tax_status",
+      "tax_id_type",
+      "tax_id",
       "country",
+      "region_code",
       "industry",
       "website",
       "account_type",
@@ -58,7 +59,7 @@ const EXPORTS: Record<ExportEntity, { permission: string; owner: string; columns
       "created_at",
       "tags",
     ],
-    sql: `SELECT c.name, c.legal_name, c.gst_treatment, c.gstin, c.pan, c.state_code, c.country, c.industry, c.website,
+    sql: `SELECT c.name, c.legal_name, c.tax_status, c.tax_id_type, c.tax_id, c.country, c.region_code, c.industry, c.website,
                  c.account_type, c.status, c.payment_terms_days, c.credit_limit, u.name AS owner, c.created_at, {tags} AS tags
             FROM companies c JOIN organization_members m ON m.id = c.owner_member_id JOIN users u ON u.id = m.user_id
            WHERE c.archived_at IS NULL AND {scope} ORDER BY c.name`,

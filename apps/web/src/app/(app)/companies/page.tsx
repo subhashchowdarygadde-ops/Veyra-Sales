@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { stateName, type Company } from "@/lib/crm";
+import { countryName, regionLabel, type Company } from "@/lib/crm";
 import { useSession } from "@/lib/session";
 import { qs, useDebounced, usePaged } from "@/lib/use-paged";
 import { Alert, Badge, Button, EmptyState, Input, Loading, PageHeader, Select, Table } from "@/components/ui";
@@ -11,7 +11,7 @@ import { ExportButton, LoadMore, TagList, crmStyles as s, useMembers } from "@/c
 import { CompanyDialog } from "@/components/crm/forms";
 
 export default function CompaniesPage() {
-  const { can } = useSession();
+  const { can, org } = useSession();
   const router = useRouter();
   const { nameOf } = useMembers();
   const [q, setQ] = useState("");
@@ -24,7 +24,7 @@ export default function CompaniesPage() {
     <>
       <PageHeader
         title="Companies"
-        description="Customer and prospect accounts, with their GST details, contacts and deals."
+        description="Customer and prospect accounts, with their tax details, contacts and deals."
         actions={
           <>
             {can("crm:export") ? <ExportButton entity="companies" /> : null}
@@ -40,7 +40,7 @@ export default function CompaniesPage() {
         <Input
           className={s.search}
           type="search"
-          placeholder="Search name, GSTIN, website"
+          placeholder="Search name, tax ID, website"
           aria-label="Search companies"
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -78,8 +78,8 @@ export default function CompaniesPage() {
           head={
             <tr>
               <th>Company</th>
-              <th>GSTIN</th>
-              <th>State</th>
+              <th>Tax ID</th>
+              <th>Location</th>
               <th>Type</th>
               <th className="num">Contacts</th>
               <th className="num">Open deals</th>
@@ -98,9 +98,16 @@ export default function CompaniesPage() {
                 </span>
               </td>
               <td style={{ fontFamily: "var(--font-mono)", fontSize: 12 }}>
-                {c.gstin ?? <span className="muted">—</span>}
+                {c.tax_id ?? <span className="muted">—</span>}
               </td>
-              <td>{stateName(c.state_code) ?? <span className="muted">—</span>}</td>
+              <td>
+                {[
+                  regionLabel(c.country, c.region_code),
+                  c.country !== org?.country ? countryName(c.country) : null,
+                ]
+                  .filter(Boolean)
+                  .join(", ") || <span className="muted">—</span>}
+              </td>
               <td>
                 <Badge
                   tone={

@@ -10,6 +10,7 @@ async function onboard(page: Page, name: string, business: string) {
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Create account" }).click();
   await page.getByLabel("Business name").fill(business);
+  await page.getByLabel("Country").selectOption("IN");
   await page.getByRole("button", { name: "Create organization" }).click();
   await expect(page.getByRole("heading", { name: /Good to see you/ })).toBeVisible();
 }
@@ -31,19 +32,18 @@ async function api<T>(
   return ((await res.json()) as { data: T }).data;
 }
 
-const isoDaysAgo = (days: number) => {
-  const d = new Date(Date.now() - days * 86_400_000);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
+// Dates are counted in the organization's time zone (India), as the API does, so the test
+// holds whatever the container clock's zone is.
+const isoDaysAgo = (days: number) =>
+  new Date(Date.now() - days * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 test("E2E-006 scenarios 3 to 6 in the browser: order -> invoice -> issue -> part payment -> credit note -> paid; overdue; customer link", async ({
   page,
   browser,
 }) => {
   await onboard(page, "Meera Iyer", "Iyer Systems");
-  await api(page, "POST", "/gst-registrations", {
-    gstin: "29AABCS4321K1ZA",
+  await api(page, "POST", "/tax-registrations", {
+    tax_id: "29AABCS4321K1ZA",
     legal_name: "Iyer Systems Pvt Ltd",
     address_line1: "12 Brigade Road",
     city: "Bengaluru",
@@ -65,21 +65,22 @@ test("E2E-006 scenarios 3 to 6 in the browser: order -> invoice -> issue -> part
   const product = await api<{ id: string }>(page, "POST", "/products", {
     type: "service",
     name: "Data platform setup",
-    hsn_sac: "998313",
+    item_code: "998313",
     unit: "NOS",
     selling_price: "40000",
     tax_category_id: taxes.find((t) => t.name === "GST 18%")!.id,
   });
   const company = await api<{ id: string }>(page, "POST", "/companies", {
     name: "Ganga Traders",
-    state_code: "29",
+    region_code: "29",
   });
   await api(page, "POST", `/companies/${company.id}/addresses`, {
     kind: "billing",
     line1: "7 Avenue Road",
     city: "Bengaluru",
-    state_code: "29",
+    region_code: "29",
     postal_code: "560002",
+    country: "IN",
     is_default: true,
   });
   await api(page, "POST", "/contacts", {
@@ -132,8 +133,8 @@ test("E2E-006 scenarios 3 to 6 in the browser: order -> invoice -> issue -> part
   // Scenario 4: part payment by bank transfer, allocated to this invoice.
   await page.getByRole("button", { name: "Record payment" }).click();
   const pay = page.getByRole("dialog", { name: "Record payment" });
-  await expect(pay.getByLabel("Amount received (₹)")).toHaveValue("94400.00");
-  await pay.getByLabel("Amount received (₹)").fill("50000");
+  await expect(pay.getByLabel("Amount received (INR)")).toHaveValue("94400.00");
+  await pay.getByLabel("Amount received (INR)").fill("50000");
   await pay.getByLabel(`Apply to ${number}`).fill("50000");
   await pay.getByLabel("Reference").fill("UTR778899");
   await expect(pay.getByTestId("payment-remaining")).toHaveText("The whole amount is allocated.");
@@ -160,7 +161,7 @@ test("E2E-006 scenarios 3 to 6 in the browser: order -> invoice -> issue -> part
 
   // The rest is paid: the invoice becomes Paid.
   await page.getByRole("button", { name: "Record payment" }).click();
-  await expect(pay.getByLabel("Amount received (₹)")).toHaveValue("32600.00");
+  await expect(pay.getByLabel("Amount received (INR)")).toHaveValue("32600.00");
   await pay.getByRole("button", { name: "Record payment" }).click();
   await expect(page.getByTestId("balance-due")).toHaveText("₹0.00");
   await expect(page.getByText("Paid", { exact: true })).toBeVisible();

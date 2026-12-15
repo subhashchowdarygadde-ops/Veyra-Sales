@@ -6,16 +6,24 @@ import { useState, type FormEvent } from "react";
 import { apiDelete, apiPost } from "@/lib/api";
 import {
   DEAL_STATUS,
-  GST_TREATMENTS,
-  STATES,
-  stateName,
+  TAX_STATUSES,
+  countryName,
+  regionLabel,
   type Activity,
   type Address,
   type Company,
   type Contact,
 } from "@/lib/crm";
 import type { BillingSummary, Invoice } from "@/lib/billing";
-import { formatDate, formatMoney, fullName } from "@/lib/format";
+import { formatDate, formatMoney, formatMoneyList, fullName } from "@/lib/format";
+import {
+  CountrySelect,
+  RegionInput,
+  hasRegionList,
+  postalFieldLabel,
+  regionFieldLabel,
+  taxIdLabel,
+} from "@/components/geo/fields";
 import { useSession } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
 import { useSubmit } from "@/lib/use-submit";
@@ -57,8 +65,8 @@ interface Overview {
       stage_name: string;
       expected_close_date: string | null;
     }[];
-    open: { count: number; value: string };
-    won: { count: number; value: string };
+    open: { count: number; totals: { currency: string; value: string }[] };
+    won: { count: number; totals: { currency: string; value: string }[] };
   } | null;
   activities: Activity[] | null;
 }
@@ -66,7 +74,7 @@ interface Overview {
 /** Customer 360: one page with everything the CRM knows about an account. */
 export default function CompanyPage() {
   const { id } = useParams<{ id: string }>();
-  const { can } = useSession();
+  const { can, org } = useSession();
   const { nameOf } = useMembers();
   const view = useResource<Overview>(`/companies/${id}/overview`);
   const [editing, setEditing] = useState(false);
@@ -97,7 +105,12 @@ export default function CompanyPage() {
       <PageHeader
         title={c.name}
         description={
-          [c.legal_name && c.legal_name !== c.name ? c.legal_name : null, c.industry, stateName(c.state_code)]
+          [
+            c.legal_name && c.legal_name !== c.name ? c.legal_name : null,
+            c.industry,
+            regionLabel(c.country, c.region_code),
+            c.country !== org?.country ? countryName(c.country) : null,
+          ]
             .filter(Boolean)
             .join(" · ") || undefined
         }
@@ -133,11 +146,11 @@ export default function CompanyPage() {
           <>
             <div className={s.stat}>
               <dt>Open pipeline ({deals.open.count})</dt>
-              <dd>{formatMoney(deals.open.value)}</dd>
+              <dd>{formatMoneyList(deals.open.totals)}</dd>
             </div>
             <div className={s.stat}>
               <dt>Won ({deals.won.count})</dt>
-              <dd>{formatMoney(deals.won.value)}</dd>
+              <dd>{formatMoneyList(deals.won.totals)}</dd>
             </div>
           </>
         ) : null}
@@ -182,10 +195,23 @@ export default function CompanyPage() {
           <Panel title="Details">
             <KeyValue
               items={[
-                ["GST treatment", GST_TREATMENTS.find((t) => t.value === c.gst_treatment)?.label],
-                ["GSTIN", c.gstin ? <span style={{ fontFamily: "var(--font-mono)" }}>{c.gstin}</span> : null],
-                ["PAN", c.pan],
-                ["State", stateName(c.state_code)],
+                ["Tax status", TAX_STATUSES.find((t) => t.value === c.tax_status)?.label],
+                [
+                  taxIdLabel(c.tax_id_type),
+                  c.tax_id ? <span style={{ fontFamily: "var(--font-mono)" }}>{c.tax_id}</span> : null,
+                ],
+                ...c.other_tax_ids.map((t): [string, string] => [taxIdLabel(t.type), t.value]),
+                ...(c.tax_detail
+                  ? [
+                      [
+                        "GST category",
+                        c.tax_detail === "sez" ? "SEZ unit or developer" : "Composition dealer",
+                      ] as [string, string],
+                    ]
+                  : []),
+                ["Country", countryName(c.country)],
+                [regionFieldLabel(c.country), regionLabel(c.country, c.region_code)],
+                ["Billing currency", c.default_currency ?? `${org?.default_currency ?? ""} (organization)`],
                 [
                   "Website",
                   c.website ? (
@@ -199,7 +225,12 @@ export default function CompanyPage() {
                   ) : null,
                 ],
                 ["Payment terms", c.payment_terms_days !== null ? `${c.payment_terms_days} days` : null],
-                ["Credit limit", c.credit_limit ? formatMoney(c.credit_limit) : null],
+                [
+                  "Credit limit",
+                  c.credit_limit
+                    ? formatMoney(c.credit_limit, c.default_currency ?? org?.default_currency ?? "INR")
+                    : null,
+                ],
                 ["Size", c.company_size],
                 ["Owner", nameOf(c.owner_member_id)],
                 ["Tags", c.tags.length ? <TagList tags={c.tags} /> : null],
@@ -258,7 +289,14 @@ export default function CompanyPage() {
                         {a.is_default ? <span className="muted"> (default)</span> : null}
                       </span>
                       <span className={s.cellSub}>
-                        {[a.line1, a.line2, a.city, stateName(a.state_code), a.postal_code]
+                        {[
+                          a.line1,
+                          a.line2,
+                          a.city,
+                          a.region_name ?? regionLabel(a.country, a.region_code),
+                          a.postal_code,
+                          a.country !== c.country ? countryName(a.country) : null,
+                        ]
                           .filter(Boolean)
                           .join(", ")}
                       </span>
@@ -314,6 +352,7 @@ export default function CompanyPage() {
       <AddressDialog
         open={addingAddress}
         companyId={c.id}
+        country={c.country}
         onClose={() => setAddingAddress(false)}
         onSaved={() => {
           setAddingAddress(false);
@@ -327,11 +366,14 @@ export default function CompanyPage() {
 function AddressDialog({
   open,
   companyId,
+  country,
   onClose,
   onSaved,
 }: {
   open: boolean;
   companyId: string;
+  /** The customer's country: new addresses start there. */
+  country: string;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -340,7 +382,8 @@ function AddressDialog({
     line1: "",
     line2: "",
     city: "",
-    state_code: "",
+    country,
+    region_code: "",
     postal_code: "",
   });
   const { busy, error, fieldErrors, run } = useSubmit();
@@ -353,7 +396,7 @@ function AddressDialog({
         ...form,
         line2: form.line2 || null,
         postal_code: form.postal_code || null,
-        state_code: form.state_code || null,
+        region_code: form.region_code || null,
       }),
     );
     if (ok) onSaved();
@@ -379,20 +422,35 @@ function AddressDialog({
           <Field label="City" htmlFor="addr_city" error={fieldErrors.city}>
             <Input id="addr_city" value={form.city} onChange={set("city")} />
           </Field>
-          <Field label="PIN code" htmlFor="addr_pin" error={fieldErrors.postal_code}>
-            <Input id="addr_pin" inputMode="numeric" value={form.postal_code} onChange={set("postal_code")} />
+          <Field label={postalFieldLabel(form.country)} htmlFor="addr_pin" error={fieldErrors.postal_code}>
+            <Input id="addr_pin" value={form.postal_code} onChange={set("postal_code")} />
           </Field>
         </Row>
-        <Field label="State" htmlFor="addr_state" error={fieldErrors.state_code}>
-          <Select id="addr_state" value={form.state_code} onChange={set("state_code")}>
-            <option value="">Choose a state</option>
-            {STATES.map(([code, name]) => (
-              <option key={code} value={code}>
-                {name}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        <Row>
+          <Field label="Country" htmlFor="addr_country" error={fieldErrors.country}>
+            <CountrySelect
+              id="addr_country"
+              value={form.country}
+              onChange={(v) => setForm({ ...form, country: v, region_code: "" })}
+            />
+          </Field>
+          {hasRegionList(form.country) ? (
+            <Field
+              label={regionFieldLabel(form.country)}
+              htmlFor="addr_state"
+              error={fieldErrors.region_code}
+            >
+              <RegionInput
+                id="addr_state"
+                country={form.country}
+                value={form.region_code}
+                onChange={(v) => setForm({ ...form, region_code: v })}
+              />
+            </Field>
+          ) : (
+            <span />
+          )}
+        </Row>
         <Actions>
           <Button type="button" onClick={onClose}>
             Cancel
@@ -408,34 +466,44 @@ function AddressDialog({
 
 /** Billing figures from the billing module (shown only with permission to see invoices). */
 function BillingStats({ companyId }: { companyId: string }) {
-  const { can } = useSession();
+  const { can, org } = useSession();
   const sum = useResource<BillingSummary>(
     can("invoice:read") || can("receivable:read") ? `/companies/${companyId}/billing-summary` : null,
   );
   if (!sum.data) return null;
   const b = sum.data;
+  const base = org?.default_currency ?? "INR";
+  // One line per currency; amounts in different currencies are never added together.
+  const list = (k: "outstanding" | "overdue" | "unapplied_credits") =>
+    b.currencies
+      .filter((x) => k === "outstanding" || /[1-9]/.test(x[k]))
+      .map((x) => ({ currency: x.currency, value: x[k] }));
+  const overdueCount = b.currencies.reduce((n, x) => n + x.overdue_invoices, 0);
+  const credits = list("unapplied_credits");
   return (
     <>
       <div className={s.stat}>
         <dt>Outstanding</dt>
-        <dd data-testid="customer-outstanding">{formatMoney(b.outstanding)}</dd>
-      </div>
-      <div className={s.stat}>
-        <dt>Overdue ({b.overdue_invoices})</dt>
-        <dd style={{ color: b.overdue_invoices ? "var(--danger, #b42318)" : undefined }}>
-          {formatMoney(b.overdue)}
+        <dd data-testid="customer-outstanding">
+          {b.currencies.length ? formatMoneyList(list("outstanding")) : formatMoney("0", base)}
         </dd>
       </div>
-      {b.unapplied_credits !== "0.00" ? (
+      <div className={s.stat}>
+        <dt>Overdue ({overdueCount})</dt>
+        <dd style={{ color: overdueCount ? "var(--danger, #b42318)" : undefined }}>
+          {overdueCount ? formatMoneyList(list("overdue")) : formatMoney("0", base)}
+        </dd>
+      </div>
+      {credits.length ? (
         <div className={s.stat}>
           <dt>Unused credit</dt>
-          <dd>{formatMoney(b.unapplied_credits)}</dd>
+          <dd>{formatMoneyList(credits)}</dd>
         </div>
       ) : null}
       <div className={s.stat}>
         <dt>Last payment</dt>
         <dd style={b.last_payment ? undefined : { fontSize: 13, fontWeight: 400 }}>
-          {b.last_payment ? formatMoney(b.last_payment.amount) : "None yet"}
+          {b.last_payment ? formatMoney(b.last_payment.amount, b.last_payment.currency) : "None yet"}
         </dd>
       </div>
     </>

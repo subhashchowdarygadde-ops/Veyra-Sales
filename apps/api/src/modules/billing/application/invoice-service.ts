@@ -34,12 +34,15 @@ import {
   totalsColumns,
   type BuiltDocument,
   type Discount,
-  type DocSupplyType,
   type LineDraft,
+  mergeTaxHeader,
+  type TaxHeaderInput,
 } from "../../sales/index.js";
 import {
   INVOICE_COLUMNS,
   INVOICE_FROM,
+  amountIn,
+  numbering,
   billingEmailFor,
   createInvoiceShareLink,
   invalidTransition,
@@ -67,7 +70,7 @@ import {
  * is locked for the rest of the transaction (concurrent issues queue; a rollback returns the number).
  * Issued invoices are immutable (DB trigger); corrections use credit notes or void + replacement.
  */
-export interface InvoiceInput {
+export interface InvoiceInput extends TaxHeaderInput {
   company_id?: string;
   contact_id?: string | null;
   deal_id?: string | null;
@@ -77,8 +80,7 @@ export interface InvoiceInput {
   due_date?: string;
   customer_po_number?: string | null;
   prices_include_tax?: boolean;
-  supply_type?: DocSupplyType;
-  place_of_supply?: string | null;
+  /** India GST: the recipient pays the tax. Under VAT, use tax_treatment "reverse_charge". */
   reverse_charge?: boolean;
   document_discount?: Discount | null;
   terms?: string | null;
@@ -109,8 +111,27 @@ export interface EmailInput {
 /** CGST Rule 46(e) [Verify]: unregistered recipient, value ≥ ₹50,000 needs name, address and state. */
 const UNREGISTERED_ADDRESS_THRESHOLD = new Decimal(50_000);
 
-export function formatInr(value: string) {
-  return `INR ${new Decimal(value).toFixed(2)}`;
+/** An amount with its currency code for emails, e.g. "AED 1,050.00" is written "AED 1050.00". */
+export function formatAmountWithCode(value: string, currency: string) {
+  return `${currency} ${amountIn(value, currency)}`;
+}
+
+/** Header fields of a stored invoice, for rebuilding it. */
+function storedHeader(inv: Record<string, unknown>): InvoiceInput & { company_id: string } {
+  return {
+    company_id: inv.company_id as string,
+    contact_id: inv.contact_id as string | null,
+    deal_id: inv.deal_id as string | null,
+    customer_po_number: inv.customer_po_number as string | null,
+    prices_include_tax: inv.prices_include_tax as boolean,
+    reverse_charge: inv.reverse_charge as boolean,
+    ...mergeTaxHeader(inv, {}, false),
+    document_discount: inv.document_discount_type
+      ? ({ type: inv.document_discount_type, value: inv.document_discount_value } as Discount)
+      : null,
+    terms: inv.terms as string | null,
+    notes: inv.notes as string | null,
+  };
 }
 
 export class InvoiceService {
@@ -299,12 +320,12 @@ export class InvoiceService {
         contact_id: input.contact_id,
         issue_date: issueDate,
         prices_include_tax: input.prices_include_tax ?? false,
-        supply_type: input.supply_type,
-        place_of_supply: input.place_of_supply,
+        ...mergeTaxHeader({}, input, false),
         document_discount: input.document_discount,
         round_off: roundOff,
       },
       items,
+      { taxDocument: true },
     );
   }
 
@@ -325,13 +346,19 @@ export class InvoiceService {
       const settings = await loadBillingSettings(tx, ctx.orgId);
       const issueDate = input.issue_date ?? (await orgToday(tx, this.clock.now()));
       const { terms, due } = this.resolveDue(settings, issueDate, input);
-      const built = await this.build(tx, input, issueDate, settings.round_off_to_rupee, input.items);
+      const built = await this.build(tx, input, issueDate, settings.round_off_to_whole, input.items);
       return {
         issue_date: issueDate,
         due_date: due,
         payment_terms_days: terms,
-        supply_type: built.supply_type,
-        place_of_supply: built.place_of_supply,
+        currency: built.currency,
+        exchange_rate: built.exchange_rate,
+        tax_regime: built.tax_regime,
+        tax_treatment: built.tax_treatment,
+        place_of_supply_region: built.place_of_supply_region,
+        place_of_supply_country: built.place_of_supply_country,
+        sales_tax_rate_id: built.sales_tax_rate_id,
+        tax_notes: built.tax_notes,
         supplier_registered: built.supplier.registered,
         lines: built.lines.map((l, i) => ({ ...l, ...built.totals.lines[i]! })),
         totals: built.totals,
@@ -363,11 +390,12 @@ export class InvoiceService {
       await tx.query(
         `INSERT INTO invoices (id, organization_id, status, company_id, contact_id, deal_id, quotation_id, quotation_version_id,
            sales_order_id, replaces_invoice_id, owner_member_id, issue_date, due_date, payment_terms_days, customer_po_number,
-           currency, prices_include_tax, supply_type, place_of_supply, reverse_charge, supplier, customer,
+           currency, exchange_rate, tax_regime, tax_treatment, place_of_supply_region, place_of_supply_country,
+           sales_tax_rate_id, prices_include_tax, reverse_charge, supplier, customer,
            document_discount_type, document_discount_value, round_off_enabled, subtotal, discount_total, taxable_total,
            tax_totals, tax_total, round_off, grand_total, balance_due, terms, notes, created_by, updated_by)
-         VALUES ($1,$2,'draft',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'INR',$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,
-                 $26,$27,$28,$29,$30,$30,$31,$32,$33,$33)`,
+         VALUES ($1,$2,'draft',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,
+                 $26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$35,$36,$37,$38,$38)`,
         [
           id,
           ctx.orgId,
@@ -383,10 +411,15 @@ export class InvoiceService {
           meta.due,
           meta.terms,
           input.customer_po_number ?? null,
+          t.currency,
+          t.exchange_rate,
+          t.tax_regime,
+          t.tax_treatment,
+          t.place_of_supply_region,
+          t.place_of_supply_country,
+          t.sales_tax_rate_id,
           input.prices_include_tax ?? false,
-          t.supply_type,
-          t.place_of_supply,
-          input.reverse_charge ?? false,
+          reverseCharge(input, built),
           t.supplier,
           t.customer,
           input.document_discount?.type ?? null,
@@ -470,7 +503,7 @@ export class InvoiceService {
         tx,
         input as InvoiceInput & { company_id: string },
         issueDate,
-        settings.round_off_to_rupee,
+        settings.round_off_to_whole,
         input.items ?? [],
       );
       const id = await this.insertDraft(
@@ -482,7 +515,7 @@ export class InvoiceService {
           notes: input.notes !== undefined ? input.notes : settings.default_notes,
         },
         built,
-        { ownerId, issueDate, terms, due, roundOff: settings.round_off_to_rupee, source: "Entered manually" },
+        { ownerId, issueDate, terms, due, roundOff: settings.round_off_to_whole, source: "Entered manually" },
       );
       return this.detail(tx, id, await orgToday(tx, this.clock.now()));
     });
@@ -517,8 +550,7 @@ export class InvoiceService {
         deal_id: so.deal_id,
         customer_po_number: so.customer_po_number,
         prices_include_tax: so.prices_include_tax,
-        supply_type: so.supply_type,
-        place_of_supply: so.place_of_supply,
+        ...mergeTaxHeader(so, {}, false),
         document_discount: so.document_discount_type
           ? { type: so.document_discount_type, value: so.ddv }
           : null,
@@ -572,8 +604,7 @@ export class InvoiceService {
         contact_id: q.contact_id,
         deal_id: q.deal_id,
         prices_include_tax: v.prices_include_tax,
-        supply_type: v.supply_type,
-        place_of_supply: v.place_of_supply,
+        ...mergeTaxHeader(v, {}, false),
         document_discount: v.document_discount_type
           ? { type: v.document_discount_type, value: v.document_discount_value }
           : null,
@@ -619,14 +650,14 @@ export class InvoiceService {
       const today = await orgToday(tx, this.clock.now());
       const current = await loadInvoiceWithItems(tx, id, today);
       const settings = await loadBillingSettings(tx, ctx.orgId);
+      const customerChanged = !!patch.company_id && patch.company_id !== inv.company_id;
       const merged: InvoiceInput & { company_id: string } = {
         company_id: patch.company_id ?? inv.company_id,
         contact_id: patch.contact_id !== undefined ? patch.contact_id : inv.contact_id,
         customer_po_number:
           patch.customer_po_number !== undefined ? patch.customer_po_number : inv.customer_po_number,
         prices_include_tax: patch.prices_include_tax ?? inv.prices_include_tax,
-        supply_type: patch.supply_type ?? inv.supply_type,
-        place_of_supply: patch.place_of_supply !== undefined ? patch.place_of_supply : inv.place_of_supply,
+        ...mergeTaxHeader(inv, patch, customerChanged),
         reverse_charge: patch.reverse_charge ?? inv.reverse_charge,
         document_discount:
           patch.document_discount !== undefined
@@ -637,10 +668,6 @@ export class InvoiceService {
         terms: patch.terms !== undefined ? patch.terms : inv.terms,
         notes: patch.notes !== undefined ? patch.notes : inv.notes,
       };
-      if (patch.company_id && patch.company_id !== inv.company_id) {
-        if (patch.place_of_supply === undefined) merged.place_of_supply = null;
-        if (patch.supply_type === undefined) merged.supply_type = undefined;
-      }
       const issueDate = patch.issue_date ?? inv.issue_date;
       const { terms, due } = this.resolveDue(
         settings,
@@ -688,10 +715,11 @@ export class InvoiceService {
     await tx.query("DELETE FROM document_items WHERE invoice_id = $1", [id]);
     await tx.query(
       `UPDATE invoices SET company_id = $2, contact_id = $3, issue_date = $4, due_date = $5, payment_terms_days = $6,
-         customer_po_number = $7, prices_include_tax = $8, supply_type = $9, place_of_supply = $10, reverse_charge = $11,
-         supplier = $12, customer = $13, document_discount_type = $14, document_discount_value = $15, subtotal = $16,
-         discount_total = $17, taxable_total = $18, tax_totals = $19, tax_total = $20, round_off = $21, grand_total = $22,
-         balance_due = $22, terms = $23, notes = $24, updated_by = $25
+         customer_po_number = $7, prices_include_tax = $8, currency = $9, exchange_rate = $10, tax_regime = $11,
+         tax_treatment = $12, place_of_supply_region = $13, place_of_supply_country = $14, sales_tax_rate_id = $15,
+         reverse_charge = $16, supplier = $17, customer = $18, document_discount_type = $19, document_discount_value = $20,
+         subtotal = $21, discount_total = $22, taxable_total = $23, tax_totals = $24, tax_total = $25, round_off = $26,
+         grand_total = $27, balance_due = $27, terms = $28, notes = $29, updated_by = $30
        WHERE id = $1 AND status = 'draft'`,
       [
         id,
@@ -702,9 +730,14 @@ export class InvoiceService {
         dates.terms,
         merged.customer_po_number ?? null,
         merged.prices_include_tax ?? false,
-        t.supply_type,
-        t.place_of_supply,
-        merged.reverse_charge ?? false,
+        t.currency,
+        t.exchange_rate,
+        t.tax_regime,
+        t.tax_treatment,
+        t.place_of_supply_region,
+        t.place_of_supply_country,
+        t.sales_tax_rate_id,
+        reverseCharge(merged, built),
         t.supplier,
         t.customer,
         merged.document_discount?.type ?? null,
@@ -761,20 +794,7 @@ export class InvoiceService {
         ]);
       if (issueDate !== inv.issue_date) {
         const current = await loadInvoiceWithItems(tx, id, today);
-        const merged: InvoiceInput & { company_id: string } = {
-          company_id: inv.company_id,
-          contact_id: inv.contact_id,
-          customer_po_number: inv.customer_po_number,
-          prices_include_tax: inv.prices_include_tax,
-          supply_type: inv.supply_type,
-          place_of_supply: inv.place_of_supply,
-          reverse_charge: inv.reverse_charge,
-          document_discount: inv.document_discount_type
-            ? { type: inv.document_discount_type, value: inv.document_discount_value }
-            : null,
-          terms: inv.terms,
-          notes: inv.notes,
-        };
+        const merged = storedHeader(inv);
         const built = await this.build(
           tx,
           merged,
@@ -786,9 +806,10 @@ export class InvoiceService {
         await this.rewriteDraft(tx, ctx, id, merged, built, { issueDate, terms, due });
       }
       const fresh = await loadInvoice(tx, id, today);
-      const customer = fresh.customer as { gstin: string | null; address: unknown; country: string };
+      const customer = fresh.customer as { tax_id: string | null; address: unknown; country: string };
       if (
-        !customer.gstin &&
+        fresh.tax_regime === "in_gst" &&
+        !customer.tax_id &&
         !customer.address &&
         new Decimal(fresh.grand_total).greaterThanOrEqualTo(UNREGISTERED_ADDRESS_THRESHOLD)
       )
@@ -809,6 +830,7 @@ export class InvoiceService {
         settings.invoice_prefix,
         issueDate,
         settings.fy_start_month,
+        numbering(settings),
         { startAt: settings.invoice_start_number, continuous: settings.number_reset === "never" },
       );
       // Numbers follow dates: an invoice cannot be dated before the latest one already issued in
@@ -816,7 +838,7 @@ export class InvoiceService {
       const { rows: latest } = await tx.query<{ d: string | null }>(
         `SELECT max(issue_date)::text AS d FROM invoices
           WHERE status <> 'draft' AND ($1::text IS NULL OR financial_year = $1) AND number LIKE $2`,
-        [settings.number_reset === "never" ? null : fy, `${settings.invoice_prefix}/%`],
+        [settings.number_reset === "never" ? null : fy, `${settings.invoice_prefix}%`],
       );
       if (latest[0]?.d && issueDate < latest[0].d)
         throw validation("The issue date is before the latest issued invoice", [
@@ -830,8 +852,8 @@ export class InvoiceService {
       try {
         await tx.query(
           `UPDATE invoices SET status = 'issued', number = $2, financial_year = $3, issued_at = $4, issued_by = $5,
-                  updated_by = $5 WHERE id = $1`,
-          [id, number, fy, now, ctx.userId],
+                  updated_by = $5, late_fee = $6 WHERE id = $1`,
+          [id, number, fy, now, ctx.userId, lateFeeSnapshot(settings)],
         );
       } catch (err) {
         if (isUniqueViolation(err, "invoices_number_uniq"))
@@ -864,7 +886,7 @@ export class InvoiceService {
           number,
           company_id: inv.company_id,
           grand_total: fresh.grand_total,
-          currency: "INR",
+          currency: fresh.currency,
           due_date: fresh.due_date,
         },
       });
@@ -899,8 +921,8 @@ export class InvoiceService {
       "",
       `Invoice: ${inv.number}`,
       `Date: ${inv.issue_date}`,
-      `Amount: ${formatInr(inv.grand_total)}`,
-      `Balance due: ${formatInr(inv.balance_due)} by ${inv.due_date}`,
+      `Amount: ${formatAmountWithCode(inv.grand_total, inv.currency)}`,
+      `Balance due: ${formatAmountWithCode(inv.balance_due, inv.currency)} by ${inv.due_date}`,
       "",
       `View and download the invoice: ${url}`,
       "",
@@ -1016,21 +1038,7 @@ export class InvoiceService {
       const current = await loadInvoiceWithItems(tx, id, today);
       const settings = await loadBillingSettings(tx, ctx.orgId);
       const replaces = inv.status === "void";
-      const header: InvoiceInput & { company_id: string } = {
-        company_id: inv.company_id,
-        contact_id: inv.contact_id,
-        deal_id: inv.deal_id,
-        customer_po_number: inv.customer_po_number,
-        prices_include_tax: inv.prices_include_tax,
-        supply_type: inv.supply_type,
-        place_of_supply: inv.place_of_supply,
-        reverse_charge: inv.reverse_charge,
-        document_discount: inv.document_discount_type
-          ? { type: inv.document_discount_type, value: inv.document_discount_value }
-          : null,
-        terms: inv.terms,
-        notes: inv.notes,
-      };
+      const header = storedHeader(inv);
       const built = await this.build(tx, header, today, inv.round_off_enabled, itemsToDrafts(current.items));
       const { terms, due } = this.resolveDue(settings, today, {}, inv.payment_terms_days);
       let ownerId = inv.owner_member_id;
@@ -1136,9 +1144,13 @@ export class InvoiceService {
         due_date: inv.due_date,
         currency: inv.currency,
         prices_include_tax: inv.prices_include_tax,
-        supply_type: inv.supply_type,
-        place_of_supply: inv.place_of_supply,
+        exchange_rate: inv.exchange_rate,
+        tax_regime: inv.tax_regime,
+        tax_treatment: inv.tax_treatment,
+        place_of_supply_region: inv.place_of_supply_region,
+        place_of_supply_country: inv.place_of_supply_country,
         reverse_charge: inv.reverse_charge,
+        late_fee: inv.late_fee,
         supplier: inv.supplier,
         customer: inv.customer,
         items: inv.items.map(
@@ -1210,8 +1222,9 @@ export async function sendReminder(
     r.message?.trim() || `This is a reminder that invoice ${inv.number} ${when}.`,
     "",
     `Invoice: ${inv.number} dated ${inv.issue_date}`,
-    `Invoice amount: ${formatInr(inv.grand_total)}`,
-    `Balance due: ${formatInr(inv.balance_due)}`,
+    `Invoice amount: ${formatAmountWithCode(inv.grand_total, inv.currency)}`,
+    `Balance due: ${formatAmountWithCode(inv.balance_due, inv.currency)}`,
+    ...lateFeeLines(inv.late_fee, inv.currency),
     "",
     `View and download the invoice: ${url}`,
     "",
@@ -1252,4 +1265,30 @@ export async function sendReminder(
     at: r.now,
   });
   return { email_id: emailId, share_url: url, to: r.to };
+}
+
+function reverseCharge(input: InvoiceInput, built: BuiltDocument): boolean {
+  return (input.reverse_charge ?? false) || built.tax_treatment === "reverse_charge";
+}
+
+/** Late-payment terms in force when the invoice was issued (printed and quoted in reminders; never charged automatically). */
+function lateFeeSnapshot(settings: BillingSettings): string | null {
+  if (settings.late_fee_type === "none" || !settings.late_fee_value) return null;
+  return JSON.stringify({
+    type: settings.late_fee_type,
+    value: settings.late_fee_value,
+    period_days: settings.late_fee_period_days,
+  });
+}
+
+export function lateFeeLines(
+  fee: { type: "fixed" | "percent"; value: string; period_days: number | null } | null,
+  currency: string,
+): string[] {
+  if (!fee) return [];
+  return [
+    fee.type === "fixed"
+      ? `Late payment fee: ${formatAmountWithCode(fee.value, currency)}`
+      : `Late payment interest: ${new Decimal(fee.value).toString()}% per ${fee.period_days} days`,
+  ];
 }

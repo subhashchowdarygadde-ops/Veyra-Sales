@@ -126,33 +126,33 @@ describe("companies and contacts (CRM-CO / CRM-CT)", () => {
     const valid = gstin("29", "AABCA1234Z");
     const company = await createCompany(o, {
       name: "Acme Karnataka",
-      gst_treatment: "registered",
-      gstin: valid,
+      tax_status: "registered",
+      tax_id: valid,
     });
     expect(company).toMatchObject({
-      gstin: valid,
-      state_code: "29",
-      pan: "AABCA1234Z",
-      gst_treatment: "registered",
+      tax_id: valid,
+      region_code: "29",
+      other_tax_ids: [{ type: "IN_PAN", value: "AABCA1234Z" }],
+      tax_status: "registered",
     });
 
     const broken = valid.slice(0, 14) + (valid[14] === "A" ? "B" : "A");
     const res = await o.client.post("/companies", {
       name: "Broken",
-      gst_treatment: "registered",
-      gstin: broken,
+      tax_status: "registered",
+      tax_id: broken,
     });
     expect(res.statusCode).toBe(422);
-    expect(body(res).error!.details[0]).toMatchObject({ field: "gstin", code: "gstin_checksum" });
+    expect(body(res).error!.details[0]).toMatchObject({ field: "tax_id", code: "gstin_checksum" });
 
-    const missing = await o.client.post("/companies", { name: "No GSTIN", gst_treatment: "registered" });
+    const missing = await o.client.post("/companies", { name: "No GSTIN", tax_status: "registered" });
     expect(missing.statusCode).toBe(422);
-    expect(body(missing).error!.details[0]).toMatchObject({ field: "gstin", code: "required" });
+    expect(body(missing).error!.details[0]).toMatchObject({ field: "tax_id", code: "required" });
 
     const mismatch = await o.client.post("/companies", {
       name: "Mismatch",
-      gstin: gstin("27", "AABCM1234Z"),
-      state_code: "29",
+      tax_id: gstin("27", "AABCM1234Z"),
+      region_code: "29",
     });
     expect(mismatch.statusCode).toBe(422);
   });
@@ -162,14 +162,14 @@ describe("companies and contacts (CRM-CO / CRM-CT)", () => {
     const g = gstin("27", "AABCB5678Q");
     const first = await createCompany(o, {
       name: "Bharat Steel Industries",
-      gst_treatment: "registered",
-      gstin: g,
+      tax_status: "registered",
+      tax_id: g,
       website: "https://www.bharatsteel.in",
     });
     const sameGstin = await o.client.post("/companies", {
       name: "Totally Different",
-      gst_treatment: "registered",
-      gstin: g,
+      tax_status: "registered",
+      tax_id: g,
       confirm_duplicate: true,
     });
     expect(sameGstin.statusCode).toBe(409);
@@ -203,22 +203,22 @@ describe("companies and contacts (CRM-CO / CRM-CT)", () => {
     const company = await createCompany(o, { name: "Kaveri Foods" });
     const g = gstin("33", "AABCK9876L");
     const res = await o.client.patch(`/companies/${company.id}`, {
-      gst_treatment: "registered",
-      gstin: g,
+      tax_status: "registered",
+      tax_id: g,
       payment_terms_days: 30,
       credit_limit: "500000",
     });
     await expectStatus(res, 200);
     expect(body(res).data).toMatchObject({
-      state_code: "33",
+      region_code: "33",
       payment_terms_days: 30,
       credit_limit: "500000.00",
     });
-    const bad = await o.client.patch(`/companies/${company.id}`, { gstin: null });
+    const bad = await o.client.patch(`/companies/${company.id}`, { tax_id: null });
     expect(bad.statusCode).toBe(422); // registered treatment still needs a GSTIN
     const audit = body(await o.client.get(`/audit-logs?entity_id=${company.id}`)).data;
     expect(audit.map((a: any) => a.action)).toEqual(["company.updated", "company.created"]);
-    expect(audit[0].changes.gstin).toEqual({ from: null, to: g });
+    expect(audit[0].changes.tax_id).toEqual({ from: null, to: g });
   });
 
   it("CRM-CO-004 manages addresses with one default per kind and Indian state validation", async () => {
@@ -229,7 +229,7 @@ describe("companies and contacts (CRM-CO / CRM-CT)", () => {
         kind: "billing",
         line1: "1 MG Road",
         city: "Bengaluru",
-        state_code: "29",
+        region_code: "29",
         postal_code: "560001",
       }),
     ).data;
@@ -239,7 +239,7 @@ describe("companies and contacts (CRM-CO / CRM-CT)", () => {
         kind: "billing",
         line1: "2 Residency Rd",
         city: "Bengaluru",
-        state_code: "29",
+        region_code: "29",
         is_default: true,
       }),
     ).data;
@@ -335,7 +335,7 @@ describe("leads (CRM-LD)", () => {
         phone: "+91 99000 11111",
         job_title: "Purchase Head",
         source: "website",
-        state_code: "29",
+        region_code: "29",
       }),
     ).data;
     const task = body(
@@ -349,7 +349,7 @@ describe("leads (CRM-LD)", () => {
     await expectStatus(await o.client.patch(`/leads/${lead.id}`, { status: "qualified" }), 200);
 
     const res = await o.client.post(`/leads/${lead.id}/convert`, {
-      company: { mode: "new", gst_treatment: "registered", gstin: g },
+      company: { mode: "new", tax_status: "registered", tax_id: g },
       contact: { mode: "new" },
       deal: { name: "Sunrise uniforms FY27", value: "450000.00", expected_close_date: "2027-01-31" },
     });
@@ -363,8 +363,8 @@ describe("leads (CRM-LD)", () => {
     });
     expect(out.company).toMatchObject({
       name: "Sunrise Textiles",
-      gstin: g,
-      state_code: "29",
+      tax_id: g,
+      region_code: "29",
       domain: "sunrisetextiles.in",
     });
     expect(out.contact).toMatchObject({
@@ -411,7 +411,7 @@ describe("leads (CRM-LD)", () => {
   it("CRM-LD-004 refuses to create a duplicate contact or company during conversion; existing records can be reused", async () => {
     const o = await newOrg();
     const g = gstin("07", "AABCD1111E");
-    const company = await createCompany(o, { name: "Delhi Pharma", gst_treatment: "registered", gstin: g });
+    const company = await createCompany(o, { name: "Delhi Pharma", tax_status: "registered", tax_id: g });
     const contact = body(
       await o.client.post("/contacts", {
         company_id: company.id,
@@ -437,11 +437,11 @@ describe("leads (CRM-LD)", () => {
     expect(body(dupContact).error!.details[0]).toMatchObject({ field: "email", ref: { id: contact.id } });
 
     const dupCompany = await o.client.post(`/leads/${lead.id}/convert`, {
-      company: { mode: "new", gst_treatment: "registered", gstin: g },
+      company: { mode: "new", tax_status: "registered", tax_id: g },
       contact: { mode: "existing", id: contact.id },
     });
     expect(dupCompany.statusCode).toBe(409);
-    expect(body(dupCompany).error!.details[0]).toMatchObject({ field: "gstin", ref: { id: company.id } });
+    expect(body(dupCompany).error!.details[0]).toMatchObject({ field: "tax_id", ref: { id: company.id } });
 
     const similar = await o.client.post(`/leads/${lead.id}/convert`, {
       company: { mode: "new" },
@@ -580,10 +580,27 @@ describe("deals (CRM-DL)", () => {
         }),
         201,
       );
+    // A USD deal is totalled on its own line, never added to the rupee total. 10.01 × 50% = 5.005 → 5.01.
+    await expectStatus(
+      await o.client.post("/deals", {
+        name: "D USD",
+        company_id: company.id,
+        stage_id: proposal,
+        value: "10.01",
+        currency: "USD",
+      }),
+      201,
+    );
     const board = body(await o.client.get(`/pipelines/${pipeline.id}/board`)).data;
     const col = board.stages.find((s: any) => s.id === proposal);
-    expect(col).toMatchObject({ deal_count: 3, total_value: "300000.35", weighted_value: "150000.18" });
-    expect(col.deals).toHaveLength(3);
+    expect(col).toMatchObject({
+      deal_count: 4,
+      totals: [
+        { currency: "INR", value: "300000.35", weighted_value: "150000.18" },
+        { currency: "USD", value: "10.01", weighted_value: "5.01" },
+      ],
+    });
+    expect(col.deals).toHaveLength(4);
     expect(board.stages.find((s: any) => s.name === "Qualification").deal_count).toBe(0);
   });
 });
@@ -746,8 +763,9 @@ describe("activities and Customer 360 (CRM-ACT / CRM-360)", () => {
     const view = body(await o.client.get(`/companies/${company.id}/overview`)).data;
     expect(view.company.account_type).toBe("customer");
     expect(view.contacts.map((c: any) => c.first_name)).toEqual(["Lata"]);
-    expect(view.deals.open).toEqual({ count: 1, value: "2000.20" });
-    expect(view.deals.won).toEqual({ count: 1, value: "1000.10" });
+    // Deal values are totalled per currency, never added across currencies.
+    expect(view.deals.open).toEqual({ count: 1, totals: [{ currency: "INR", value: "2000.20" }] });
+    expect(view.deals.won).toEqual({ count: 1, totals: [{ currency: "INR", value: "1000.10" }] });
     expect(view.activities.map((a: any) => a.title)).toEqual(["QBR"]);
     expect(view.billing).toBeUndefined(); // served by /companies/:id/billing-summary
   });
@@ -804,7 +822,7 @@ describe("CSV import and export (CRM-CSV)", () => {
     expect(leads[0]).toMatchObject({
       last_name: "Shah, Jr",
       company_name: "Shah & Sons, Pune",
-      state_code: "27",
+      region_code: "27",
       source: "import",
     });
   });

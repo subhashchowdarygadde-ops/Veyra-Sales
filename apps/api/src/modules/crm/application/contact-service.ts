@@ -14,7 +14,9 @@ import {
   hardDuplicate,
   likePattern,
   ownerFilter,
+  orgCountry,
   ownersFor,
+  phoneOrThrow,
   setClause,
   setTags,
   tagFilter,
@@ -68,6 +70,15 @@ export async function findContactByEmail(tx: Tx, email: string, exceptId?: strin
   return rows[0] ?? null;
 }
 
+/** A contact's phone is read in its company's country, else the organization's. */
+async function contactCountry(tx: Tx, companyId: string | null | undefined): Promise<string> {
+  if (companyId) {
+    const { rows } = await tx.query("SELECT country FROM companies WHERE id = $1", [companyId]);
+    if (rows[0]) return rows[0].country;
+  }
+  return orgCountry(tx);
+}
+
 export async function insertContact(
   tx: Tx,
   ctx: RequestContext,
@@ -115,7 +126,7 @@ export async function insertContact(
         input.first_name,
         input.last_name ?? null,
         input.email ?? null,
-        input.phone ?? null,
+        phoneOrThrow(input.phone, await contactCountry(tx, input.company_id), "phone") ?? null,
         input.job_title ?? null,
         input.department ?? null,
         input.linkedin_url ?? null,
@@ -227,6 +238,12 @@ export class ContactService {
       assertReadable(owners, before.owner_member_id, "Contact");
       await assertWritable(tx, grants, ctx.memberId, "contact:write", before.owner_member_id);
       const { tags, ...fields } = patch;
+      if (fields.phone)
+        fields.phone = phoneOrThrow(
+          fields.phone,
+          await contactCountry(tx, fields.company_id === undefined ? before.company_id : fields.company_id),
+          "phone",
+        );
       if (fields.owner_member_id && fields.owner_member_id !== before.owner_member_id)
         await assertAssignableOwner(tx, grants, ctx.memberId, "contact:write", fields.owner_member_id);
       if (fields.company_id && fields.company_id !== before.company_id)

@@ -1,4 +1,5 @@
-import { financialYearOf, formatDocumentNumber } from "@veyra-sales/money";
+import { getCountryPack } from "@veyra-sales/country-packs";
+import { financialYearOf, renderDocumentNumber } from "@veyra-sales/money";
 import type { Tx } from "../../../shared/db.js";
 import { newId } from "../../../shared/ids.js";
 
@@ -7,28 +8,42 @@ export interface SalesSettings {
   sales_order_prefix: string;
   quotation_validity_days: number;
   default_terms: string | null;
-  round_off_to_rupee: boolean;
+  round_off_to_whole: boolean;
+  number_pattern: string;
   sales_orders_enabled: boolean;
+}
+
+/** Numbering rules for an organization: its pattern and the country pack's length limit. */
+export interface Numbering {
+  pattern: string;
+  maxLength: number;
+}
+
+export function numberMaxLength(country: string): number {
+  return getCountryPack(country).numbering.maxLength;
 }
 
 export async function loadSettings(
   tx: Tx,
   orgId: string,
-): Promise<SalesSettings & { fy_start_month: number }> {
+): Promise<SalesSettings & { fy_start_month: number; number_max_length: number }> {
   await tx.query("INSERT INTO sales_settings (organization_id) VALUES ($1) ON CONFLICT DO NOTHING", [orgId]);
   const { rows } = await tx.query(
-    `SELECT s.quotation_prefix, s.sales_order_prefix, s.quotation_validity_days, s.default_terms, s.round_off_to_rupee,
-            s.sales_orders_enabled, o.fy_start_month
+    `SELECT s.quotation_prefix, s.sales_order_prefix, s.quotation_validity_days, s.default_terms, s.round_off_to_whole,
+            s.number_pattern, s.sales_orders_enabled, o.fy_start_month, o.country
        FROM sales_settings s JOIN organizations o ON o.id = s.organization_id WHERE s.organization_id = $1`,
     [orgId],
   );
-  return rows[0]!;
+  const { country, ...settings } = rows[0]!;
+  return { ...settings, number_max_length: numberMaxLength(country) };
 }
 
 /**
- * Document number per financial year, e.g. QT/26-27/00001. Sequences restart every financial year
- * and are gapless within committed transactions (the counter row is locked by the upsert).
- * At most 16 characters (CGST Rule 46(b) applies to invoices; quotations follow the same format).
+ * Next document number, rendered from the organization's pattern (e.g. {PREFIX}/{FY}/{SEQ} gives
+ * QT/26-27/00001). Sequences restart every financial year unless `continuous`, and are gapless
+ * within committed transactions (the counter row is locked by the upsert). The length limit comes
+ * from the country pack (16 characters under India GST, CGST Rule 46(b)); the sequence is padded
+ * to 5 digits, or fewer when the rest of the number leaves less room.
  */
 export async function nextDocumentNumber(
   tx: Tx,
@@ -37,6 +52,7 @@ export async function nextDocumentNumber(
   prefix: string,
   date: string,
   fyStartMonth: number,
+  numbering: Numbering,
   options: { startAt?: number; continuous?: boolean } = {},
 ): Promise<string> {
   const fy = financialYearOf(date, fyStartMonth);
@@ -49,8 +65,15 @@ export async function nextDocumentNumber(
      RETURNING next_value - 1 AS value`,
     [orgId, options.continuous ? `${kind}:all` : `${kind}:${fy}`, start],
   );
-  const head = `${prefix}/${fy.length === 7 ? fy.slice(2) : fy}/`;
-  return formatDocumentNumber(head, Number(rows[0]!.value), Math.min(5, 16 - head.length));
+  const base = { pattern: numbering.pattern, prefix, date, fyStartMonth, maxLength: Number.MAX_SAFE_INTEGER };
+  const fixedLength = renderDocumentNumber({ ...base, sequence: 1, padding: 1 }).length - 1;
+  const padding = Math.max(1, Math.min(5, numbering.maxLength - fixedLength));
+  return renderDocumentNumber({
+    ...base,
+    maxLength: numbering.maxLength,
+    sequence: Number(rows[0]!.value),
+    padding,
+  });
 }
 
 export { financialYearOf };

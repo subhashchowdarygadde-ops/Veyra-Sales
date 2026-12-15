@@ -10,6 +10,7 @@ async function onboard(page: Page, name: string, business: string) {
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Create account" }).click();
   await page.getByLabel("Business name").fill(business);
+  await page.getByLabel("Country").selectOption("IN");
   await page.getByRole("button", { name: "Create organization" }).click();
   await expect(page.getByRole("heading", { name: /Good to see you/ })).toBeVisible();
 }
@@ -49,12 +50,15 @@ test("E2E-003 scenario 1 in the browser: a lead becomes a customer with a deal t
   await expect(page.getByRole("button", { name: "Convert" })).toBeEnabled();
   await page.getByRole("button", { name: "Convert" }).click();
   const convert = page.getByRole("dialog", { name: /Convert LD-00001/ });
-  await convert.getByLabel("GST treatment").selectOption("registered");
-  await convert.getByLabel("GSTIN").fill("29AABCS4321K1ZB"); // wrong check digit first
-  await convert.getByLabel("Value (₹)").fill("450000");
+  // The lead's country and state carry over to the new customer.
+  await expect(convert.getByLabel("Country")).toHaveValue("IN");
+  await expect(convert.getByLabel("State")).toHaveValue("29");
+  await convert.getByLabel("Tax status").selectOption("registered");
+  await convert.getByLabel("GSTIN", { exact: true }).fill("29AABCS4321K1ZB"); // wrong check digit first
+  await convert.getByLabel("Value").fill("450000");
   await convert.getByRole("button", { name: "Convert lead" }).click();
   await expect(convert.getByText("Check the GSTIN: format, state code and check digit")).toBeVisible();
-  await convert.getByLabel("GSTIN").fill("29AABCS4321K1ZA");
+  await convert.getByLabel("GSTIN", { exact: true }).fill("29AABCS4321K1ZA");
   await convert.getByRole("button", { name: "Convert lead" }).click();
 
   // Customer 360
@@ -91,7 +95,8 @@ test("E2E-004 deals board: move a deal between stages and record why it was lost
   await page.getByRole("button", { name: "New deal" }).click();
   const dealDialog = page.getByRole("dialog", { name: "New deal" });
   await dealDialog.getByLabel("Deal name").fill("Fleet tracking");
-  await dealDialog.getByLabel("Value (₹)").fill("125000.50");
+  await dealDialog.getByLabel("Value").fill("125000.50");
+  await expect(dealDialog.getByLabel("Currency")).toHaveValue(""); // customer's billing currency
   await dealDialog.getByRole("button", { name: "Create deal" }).click();
   await expect(page.getByRole("region", { name: "Deals" }).getByText("Fleet tracking")).toBeVisible();
 
@@ -103,7 +108,7 @@ test("E2E-004 deals board: move a deal between stages and record why it was lost
   await board.getByLabel("Move Fleet tracking").selectOption({ label: "Move to Proposal" });
   await expect(board.getByRole("region", { name: "Proposal" }).getByText("Fleet tracking")).toBeVisible();
   await expect(
-    board.getByRole("region", { name: "Proposal" }).getByText("₹1.2L · weighted ₹62,500.25"),
+    board.getByRole("region", { name: "Proposal" }).getByText("₹1.3L · weighted ₹62,500.25"),
   ).toBeVisible();
 
   await board.getByLabel("Move Fleet tracking").selectOption({ label: "Move to Closed Lost" });

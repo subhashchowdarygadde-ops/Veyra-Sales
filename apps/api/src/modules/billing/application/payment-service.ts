@@ -1,4 +1,4 @@
-import { Decimal } from "@veyra-sales/money";
+import { Decimal, isSupportedCurrency } from "@veyra-sales/money";
 import type { Clock } from "../../../shared/clock.js";
 import { writeAudit } from "../../../shared/audit.js";
 import type { RequestContext } from "../../../shared/context.js";
@@ -12,10 +12,12 @@ import { cursorFilter, decodeCursor, likePattern, toPage } from "../../crm/index
 import { loadGrants } from "../../organization/index.js";
 import { docEvents, nextDocumentNumber, recordDocEvent } from "../../sales/index.js";
 import {
+  amountIn,
   invalidTransition,
   loadBillingSettings,
   lockInvoices,
-  money2,
+  moneyIn,
+  numbering,
   settleInvoice,
 } from "./billing-common.js";
 
@@ -25,7 +27,8 @@ import {
  * customer's unallocated credit (overpayments too) until it is allocated later or refunded.
  * Nothing is edited or deleted: mistakes are reversed (with a reason) and entered again.
  */
-export type PaymentMethod = "bank_transfer" | "upi" | "cash" | "cheque" | "card" | "other";
+export type PaymentMethod =
+  "bank_transfer" | "upi" | "cash" | "cheque" | "card" | "direct_debit" | "online" | "other";
 
 export interface AllocationInput {
   invoice_id: string;
@@ -36,6 +39,8 @@ export interface PaymentInput {
   company_id: string;
   payment_date?: string;
   amount: string;
+  /** Defaults to the customer's currency, else the organization's. Allocations must be in the same currency. */
+  currency?: string;
   method: PaymentMethod;
   reference?: string | null;
   notes?: string | null;
@@ -87,13 +92,15 @@ function assertDate(value: string, today: string, field: string) {
 /**
  * Validate and apply allocations of `available` money to open invoices of one customer. Locks the
  * invoices (by id order), checks each amount against the balance at that moment, writes the
- * allocation rows and resettles the invoices. Returns the total allocated.
+ * allocation rows and resettles the invoices. Money is never converted: every invoice must be in
+ * the source's currency. Returns the total allocated.
  */
 export async function allocateToInvoices(
   tx: Tx,
   ctx: RequestContext,
   source:
-    { kind: "payment"; id: string; number: string } | { kind: "credit_note"; id: string; number: string },
+    | { kind: "payment"; id: string; number: string; currency: string }
+    | { kind: "credit_note"; id: string; number: string; currency: string },
   companyId: string,
   available: Decimal,
   allocations: AllocationInput[],
@@ -111,7 +118,11 @@ export async function allocateToInvoices(
         },
       ]);
     seen.add(a.invoice_id);
-    return { ...a, amount: new Decimal(money2(a.amount, `allocations.${i}.amount`)), index: i };
+    return {
+      ...a,
+      amount: new Decimal(moneyIn(a.amount, `allocations.${i}.amount`, source.currency)),
+      index: i,
+    };
   });
   const total = parsed.reduce((s, a) => s.plus(a.amount), new Decimal(0));
   if (total.greaterThan(available))
@@ -119,7 +130,7 @@ export async function allocateToInvoices(
       {
         field: "allocations",
         code: "exceeds_available",
-        message: `Only ${available.toFixed(2)} is available to allocate`,
+        message: `Only ${amountIn(available, source.currency)} is available to allocate`,
       },
     ]);
   await lockInvoices(
@@ -128,7 +139,7 @@ export async function allocateToInvoices(
   );
   for (const a of parsed) {
     const { rows } = await tx.query(
-      "SELECT id, number, company_id, status, balance_due::text FROM invoices WHERE id = $1",
+      "SELECT id, number, company_id, status, currency, balance_due::text FROM invoices WHERE id = $1",
       [a.invoice_id],
     );
     const inv = rows[0];
@@ -149,25 +160,51 @@ export async function allocateToInvoices(
           message: `A ${inv.status} invoice cannot take payments`,
         },
       ]);
+    if (inv.currency !== source.currency)
+      throw validation(`Invoice ${inv.number} is in ${inv.currency}`, [
+        {
+          field: `${field}.invoice_id`,
+          code: "currency_mismatch",
+          message: `Only ${source.currency} invoices can take this ${source.kind === "payment" ? "payment" : "credit"}`,
+        },
+      ]);
     if (a.amount.greaterThan(inv.balance_due))
       throw validation(`More than the balance of ${inv.number}`, [
         {
           field: `${field}.amount`,
           code: "exceeds_balance",
-          message: `The balance due on ${inv.number} is ${new Decimal(inv.balance_due).toFixed(2)}`,
+          message: `The balance due on ${inv.number} is ${inv.currency} ${inv.balance_due}`,
         },
       ]);
     if (source.kind === "payment")
       await tx.query(
         `INSERT INTO payment_allocations (id, organization_id, payment_id, invoice_id, amount, allocated_on, created_at, created_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [newId(), ctx.orgId, source.id, a.invoice_id, a.amount.toFixed(2), on, now, ctx.userId],
+        [
+          newId(),
+          ctx.orgId,
+          source.id,
+          a.invoice_id,
+          amountIn(a.amount, source.currency),
+          on,
+          now,
+          ctx.userId,
+        ],
       );
     else
       await tx.query(
         `INSERT INTO credit_applications (id, organization_id, credit_note_id, invoice_id, amount, applied_on, created_at, created_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [newId(), ctx.orgId, source.id, a.invoice_id, a.amount.toFixed(2), on, now, ctx.userId],
+        [
+          newId(),
+          ctx.orgId,
+          source.id,
+          a.invoice_id,
+          amountIn(a.amount, source.currency),
+          on,
+          now,
+          ctx.userId,
+        ],
       );
     const settled = await settleInvoice(tx, a.invoice_id);
     await recordDocEvent(tx, ctx.orgId, {
@@ -176,7 +213,7 @@ export async function allocateToInvoices(
       event: source.kind === "payment" ? "payment_applied" : "credit_applied",
       actorType: "user",
       actorId: ctx.userId,
-      note: `${a.amount.toFixed(2)} from ${source.number}. Balance due ${settled.balance_due}`,
+      note: `${source.currency} ${amountIn(a.amount, source.currency)} from ${source.number}. Balance due ${settled.balance_due}`,
       at: now,
     });
     if (settled.status === "paid")
@@ -261,9 +298,10 @@ export class PaymentService {
     return withTenant(this.db, ctx.orgId, (tx) =>
       withIdempotency(tx, ctx, idempotencyKey, { op: "payment.record", input }, async () => {
         (await loadGrants(tx, ctx.memberId)).require("payment:record");
-        const { rows: co } = await tx.query("SELECT id, archived_at FROM companies WHERE id = $1", [
-          input.company_id,
-        ]);
+        const { rows: co } = await tx.query<{ id: string; default_currency: string | null }>(
+          "SELECT id, default_currency FROM companies WHERE id = $1",
+          [input.company_id],
+        );
         if (!co[0])
           throw validation("Customer not found", [
             { field: "company_id", code: "not_found", message: "Choose a customer" },
@@ -271,8 +309,13 @@ export class PaymentService {
         const today = await orgToday(tx, this.clock.now());
         const paymentDate = input.payment_date ?? today;
         assertDate(paymentDate, today, "payment_date");
-        const amount = new Decimal(money2(input.amount, "amount"));
         const settings = await loadBillingSettings(tx, ctx.orgId);
+        const currency = input.currency ?? co[0].default_currency ?? settings.default_currency;
+        if (!isSupportedCurrency(currency))
+          throw validation("Unsupported currency", [
+            { field: "currency", code: "unsupported_currency", message: "Choose a supported currency" },
+          ]);
+        const amount = new Decimal(moneyIn(input.amount, "amount", currency));
         const number = await nextDocumentNumber(
           tx,
           ctx.orgId,
@@ -280,25 +323,27 @@ export class PaymentService {
           settings.receipt_prefix,
           paymentDate,
           settings.fy_start_month,
+          numbering(settings),
         );
         const id = newId();
         const now = this.clock.now();
         await tx.query(
           `INSERT INTO payments (id, organization_id, number, company_id, payment_date, amount, method, reference, notes,
-             unallocated, created_at, created_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$6,$10,$11)`,
+             unallocated, created_at, created_by, currency)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$6,$10,$11,$12)`,
           [
             id,
             ctx.orgId,
             number,
             input.company_id,
             paymentDate,
-            amount.toFixed(2),
+            amountIn(amount, currency),
             input.method,
             input.reference ?? null,
             input.notes ?? null,
             now,
             ctx.userId,
+            currency,
           ],
         );
         let allocated = new Decimal(0);
@@ -306,7 +351,7 @@ export class PaymentService {
           allocated = await allocateToInvoices(
             tx,
             ctx,
-            { kind: "payment", id, number },
+            { kind: "payment", id, number, currency },
             input.company_id,
             amount,
             input.allocations,
@@ -315,8 +360,8 @@ export class PaymentService {
           );
         await tx.query("UPDATE payments SET amount_allocated = $2, unallocated = $3 WHERE id = $1", [
           id,
-          allocated.toFixed(2),
-          amount.minus(allocated).toFixed(2),
+          amountIn(allocated, currency),
+          amountIn(amount.minus(allocated), currency),
         ]);
         await recordDocEvent(tx, ctx.orgId, {
           documentType: "payment",
@@ -324,7 +369,7 @@ export class PaymentService {
           event: "recorded",
           actorType: "user",
           actorId: ctx.userId,
-          note: `${amount.toFixed(2)} by ${input.method.replace("_", " ")}${allocated.isZero() ? "" : `, ${allocated.toFixed(2)} allocated`}`,
+          note: `${currency} ${amountIn(amount, currency)} by ${input.method.replace("_", " ")}${allocated.isZero() ? "" : `, ${amountIn(allocated, currency)} allocated`}`,
           at: now,
         });
         await writeAudit(tx, ctx, {
@@ -334,7 +379,8 @@ export class PaymentService {
           changes: {
             number,
             company_id: input.company_id,
-            amount: amount.toFixed(2),
+            amount: amountIn(amount, currency),
+            currency,
             method: input.method,
             allocations: input.allocations ?? [],
           },
@@ -347,8 +393,8 @@ export class PaymentService {
             payment_id: id,
             number,
             company_id: input.company_id,
-            amount: amount.toFixed(2),
-            currency: "INR",
+            amount: amountIn(amount, currency),
+            currency,
           },
         });
         return this.detail(tx, id);
@@ -372,7 +418,7 @@ export class PaymentService {
       const allocated = await allocateToInvoices(
         tx,
         ctx,
-        { kind: "payment", id, number: p.number },
+        { kind: "payment", id, number: p.number, currency: p.currency },
         p.company_id,
         new Decimal(p.unallocated),
         allocations,
@@ -381,7 +427,7 @@ export class PaymentService {
       );
       await tx.query(
         "UPDATE payments SET amount_allocated = amount_allocated + $2, unallocated = unallocated - $2 WHERE id = $1",
-        [id, allocated.toFixed(2)],
+        [id, amountIn(allocated, p.currency)],
       );
       await recordDocEvent(tx, ctx.orgId, {
         documentType: "payment",
@@ -389,7 +435,7 @@ export class PaymentService {
         event: "allocated",
         actorType: "user",
         actorId: ctx.userId,
-        note: `${allocated.toFixed(2)} allocated`,
+        note: `${p.currency} ${amountIn(allocated, p.currency)} allocated`,
         at: now,
       });
       await writeAudit(tx, ctx, {
@@ -477,13 +523,13 @@ export class PaymentService {
         (await loadGrants(tx, ctx.memberId)).require("payment:reverse");
         const p = await loadPayment(tx, id, true);
         if (p.status !== "completed") throw invalidTransition("A reversed payment cannot be refunded");
-        const amount = new Decimal(money2(input.amount, "amount"));
+        const amount = new Decimal(moneyIn(input.amount, "amount", p.currency));
         if (amount.greaterThan(p.unallocated))
           throw validation("More than the unallocated amount", [
             {
               field: "amount",
               code: "exceeds_available",
-              message: `Only ${new Decimal(p.unallocated).toFixed(2)} is unallocated`,
+              message: `Only ${p.currency} ${p.unallocated} is unallocated`,
             },
           ]);
         const now = this.clock.now();
@@ -504,7 +550,7 @@ export class PaymentService {
             p.company_id,
             id,
             refundDate,
-            amount.toFixed(2),
+            amountIn(amount, p.currency),
             input.method,
             input.reference ?? null,
             input.reason,
@@ -514,7 +560,7 @@ export class PaymentService {
         );
         await tx.query(
           "UPDATE payments SET amount_refunded = amount_refunded + $2, unallocated = unallocated - $2 WHERE id = $1",
-          [id, amount.toFixed(2)],
+          [id, amountIn(amount, p.currency)],
         );
         await recordDocEvent(tx, ctx.orgId, {
           documentType: "payment",
@@ -522,7 +568,7 @@ export class PaymentService {
           event: "refunded",
           actorType: "user",
           actorId: ctx.userId,
-          note: `${amount.toFixed(2)} refunded: ${input.reason}`,
+          note: `${p.currency} ${amountIn(amount, p.currency)} refunded: ${input.reason}`,
           at: now,
         });
         await writeAudit(tx, ctx, {
@@ -530,7 +576,7 @@ export class PaymentService {
           entityType: "payment",
           entityId: id,
           reason: input.reason,
-          changes: { amount: amount.toFixed(2), method: input.method },
+          changes: { amount: amountIn(amount, p.currency), currency: p.currency, method: input.method },
         });
         return this.detail(tx, id);
       }),

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { formatMoney, humanize } from "@/lib/format";
+import { formatMoney, formatMoneyList, humanize } from "@/lib/format";
+import { useSession } from "@/lib/session";
 import {
   QUOTATION_STATUS,
   ORDER_STATUS,
@@ -14,24 +15,34 @@ import { useResource } from "@/lib/use-resource";
 import { Alert, Badge, Field, Input, Loading, PageHeader, Panel, Table } from "@/components/ui";
 import { crmStyles as s } from "@/components/crm/common";
 
+type Values = { currency: string; value: string }[];
+
+/** Sales report; values are per document currency and never converted or added across currencies. */
 interface Report {
   from: string;
   to: string;
-  currency: string;
-  quotations: { status: QuotationStatus; count: number; value: string }[];
+  base_currency: string;
+  quotations: { status: QuotationStatus; count: number; values: Values }[];
   win_rate_percent: string | null;
-  sales_orders: { status: OrderStatus; count: number; value: string }[];
+  sales_orders: { status: OrderStatus; count: number; values: Values }[];
   top_products: {
     product_id: string | null;
     name: string;
+    currency: string;
     quantity: string;
     taxable_value: string;
     quotations: number;
   }[];
-  by_salesperson: { owner_member_id: string; name: string; accepted_count: number; accepted_value: string }[];
+  by_salesperson: {
+    owner_member_id: string;
+    name: string;
+    accepted_count: number;
+    accepted_values: Values;
+  }[];
 }
 
 export default function SalesReportPage() {
+  const { pack } = useSession();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const report = useResource<Report>(`/reports/sales${qs({ from, to })}`);
@@ -41,7 +52,7 @@ export default function SalesReportPage() {
     <>
       <PageHeader
         title="Sales report"
-        description="Quotation funnel, win rate, orders, products and salespeople. Totals include GST; product values are before tax."
+        description={`Quotation funnel, win rate, orders, products and salespeople. Totals include ${pack.taxLabel}; product values are before tax. Each currency is shown separately.`}
       />
       <div className={s.toolbar}>
         <Field label="From" htmlFor="r-from">
@@ -63,7 +74,7 @@ export default function SalesReportPage() {
             </div>
             <div className={s.stat}>
               <dt>Accepted value</dt>
-              <dd>{formatMoney(accepted?.value ?? "0.00")}</dd>
+              <dd>{accepted ? formatMoneyList(accepted.values) : formatMoney("0", r.base_currency)}</dd>
             </div>
             <div className={s.stat}>
               <dt>Win rate</dt>
@@ -101,7 +112,7 @@ export default function SalesReportPage() {
                         </Badge>
                       </td>
                       <td>{x.count}</td>
-                      <td style={{ textAlign: "right" }}>{formatMoney(x.value)}</td>
+                      <td style={{ textAlign: "right" }}>{formatMoneyList(x.values)}</td>
                     </tr>
                   ))}
                 </Table>
@@ -119,11 +130,11 @@ export default function SalesReportPage() {
                   }
                 >
                   {r.top_products.map((p) => (
-                    <tr key={p.product_id ?? p.name}>
+                    <tr key={`${p.product_id ?? p.name}-${p.currency}`}>
                       <td>{p.name}</td>
                       <td>{formatQty(p.quantity)}</td>
                       <td>{p.quotations}</td>
-                      <td style={{ textAlign: "right" }}>{formatMoney(p.taxable_value)}</td>
+                      <td style={{ textAlign: "right" }}>{formatMoney(p.taxable_value, p.currency)}</td>
                     </tr>
                   ))}
                 </Table>
@@ -145,7 +156,7 @@ export default function SalesReportPage() {
                     <tr key={x.status}>
                       <td>{ORDER_STATUS[x.status]?.label ?? humanize(x.status)}</td>
                       <td>{x.count}</td>
-                      <td style={{ textAlign: "right" }}>{formatMoney(x.value)}</td>
+                      <td style={{ textAlign: "right" }}>{formatMoneyList(x.values)}</td>
                     </tr>
                   ))}
                 </Table>
@@ -165,7 +176,7 @@ export default function SalesReportPage() {
                     <tr key={x.owner_member_id}>
                       <td>{x.name}</td>
                       <td>{x.accepted_count}</td>
-                      <td style={{ textAlign: "right" }}>{formatMoney(x.accepted_value)}</td>
+                      <td style={{ textAlign: "right" }}>{formatMoneyList(x.accepted_values)}</td>
                     </tr>
                   ))}
                 </Table>

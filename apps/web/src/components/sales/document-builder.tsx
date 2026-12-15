@@ -3,18 +3,25 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, apiGet, apiPatch, apiPost } from "@/lib/api";
-import { STATES, type Contact } from "@/lib/crm";
+import type { Contact } from "@/lib/crm";
 import { formatMoney, fullName } from "@/lib/format";
 import type { Invoice } from "@/lib/billing";
 import {
-  SUPPLY_TYPES,
+  TAX_NOTE_TEXT,
+  TREATMENTS,
   UNITS,
+  componentsLabel,
   type DocItem,
   type Product,
   type Quotation,
-  type TaxCategory,
+  type SalesTaxRate,
   type TaxAmount,
+  type TaxCategory,
+  type TaxHeader,
+  type TaxTreatment,
 } from "@/lib/sales";
+import { useSession } from "@/lib/session";
+import { CountrySelect, CurrencySelect, RegionInput } from "@/components/geo/fields";
 import { useResource } from "@/lib/use-resource";
 import { useSubmit } from "@/lib/use-submit";
 import { Alert, Button, Field, Input, Panel, Select, Textarea } from "@/components/ui";
@@ -27,7 +34,7 @@ interface LineForm {
   product_id: string;
   name: string;
   description: string;
-  hsn_sac: string;
+  item_code: string;
   unit: string;
   quantity: string;
   unit_price: string;
@@ -40,8 +47,12 @@ interface Preview {
   issue_date: string;
   valid_until?: string;
   due_date?: string;
-  supply_type: string;
-  place_of_supply: string;
+  currency: string;
+  exchange_rate: string | null;
+  tax_treatment: TaxTreatment;
+  place_of_supply_region: string | null;
+  place_of_supply_country: string | null;
+  tax_notes: string[];
   supplier_registered: boolean;
   lines: { total: string; taxable: string; taxes: TaxAmount[] }[];
   totals: {
@@ -61,7 +72,7 @@ const blankLine = (): LineForm => ({
   product_id: "",
   name: "",
   description: "",
-  hsn_sac: "",
+  item_code: "",
   unit: "NOS",
   quantity: "1",
   unit_price: "",
@@ -76,7 +87,7 @@ const fromItem = (
     | "product_id"
     | "name"
     | "description"
-    | "hsn_sac"
+    | "item_code"
     | "unit"
     | "quantity"
     | "unit_price"
@@ -89,7 +100,7 @@ const fromItem = (
   product_id: it.product_id ?? "",
   name: it.name,
   description: it.description ?? "",
-  hsn_sac: it.hsn_sac ?? "",
+  item_code: it.item_code ?? "",
   unit: it.unit,
   quantity: trimZeros(it.quantity),
   unit_price: trimZeros(it.unit_price),
@@ -107,7 +118,7 @@ const linePayload = (l: LineForm) => ({
   ...(l.product_id ? { product_id: l.product_id } : {}),
   name: l.name.trim() || undefined,
   description: l.description.trim() || null,
-  hsn_sac: l.hsn_sac.trim() || null,
+  item_code: l.item_code.trim() || null,
   unit: l.unit,
   quantity: l.quantity.trim(),
   unit_price: l.unit_price.trim() || undefined,
@@ -134,12 +145,11 @@ export function InvoiceBuilder({ invoice, companyId }: { invoice?: Invoice; comp
   return <DocumentBuilder kind="invoice" invoice={invoice} companyId={companyId} />;
 }
 
-type DraftDoc = {
+type DraftDoc = Partial<TaxHeader> & {
   issue_date: string;
   valid_until?: string;
   due_date?: string;
   prices_include_tax: boolean;
-  supply_type: string;
   document_discount_type: "percent" | "amount" | null;
   document_discount_value: string | null;
   terms: string | null;
@@ -165,6 +175,9 @@ function DocumentBuilder({
   companyId?: string | null;
 }) {
   const router = useRouter();
+  const { org, pack } = useSession();
+  const regime = org?.tax_regime ?? "in_gst";
+  const baseCurrency = org?.default_currency ?? "INR";
   const isInvoice = kind === "invoice";
   const base = isInvoice ? "/invoices" : "/quotations";
   const existing:
@@ -179,6 +192,7 @@ function DocumentBuilder({
   const v: DraftDoc | undefined = quotation?.current ?? invoice;
   const products = useResource<Product[]>("/products?active=true&limit=100");
   const taxes = useResource<TaxCategory[]>("/tax-categories");
+  const salesTaxRates = useResource<SalesTaxRate[]>(regime === "us_sales_tax" ? "/sales-tax-rates" : null);
   const [company, setCompany] = useState<{ id: string; label: string } | null>(
     existing ? { id: existing.company_id, label: existing.company_name } : null,
   );
@@ -190,8 +204,14 @@ function DocumentBuilder({
     due_date: v?.due_date ?? "",
     customer_po_number: invoice?.customer_po_number ?? "",
     prices_include_tax: v?.prices_include_tax ?? false,
-    supply_type: v?.supply_type && v.supply_type !== "regular" ? v.supply_type : "",
-    place_of_supply: "",
+    // Tax header: empty means automatic (from the customer and the organization's country).
+    // An existing draft keeps its stored values until the customer changes.
+    currency: v?.currency ?? "",
+    exchange_rate: v?.exchange_rate ? trimZeros(v.exchange_rate) : "",
+    tax_treatment: (v?.tax_treatment ?? "") as TaxTreatment | "",
+    place_of_supply_region: v?.place_of_supply_region ?? "",
+    place_of_supply_country: v?.place_of_supply_country ?? "",
+    sales_tax_rate_id: v?.sales_tax_rate_id ?? "",
     discount_type: (v?.document_discount_type ?? "") as "" | "percent" | "amount",
     discount_value: v?.document_discount_value ? trimZeros(v.document_discount_value) : "",
     terms: v?.terms ?? "",
@@ -273,7 +293,7 @@ function DocumentBuilder({
           ...l,
           tax_category_id: p.tax_category_id,
           unit: p.unit,
-          hsn_sac: l.hsn_sac || (p.hsn_sac ?? ""),
+          item_code: l.item_code || (p.item_code ?? ""),
         };
       });
       return changed ? next : ls;
@@ -307,7 +327,7 @@ function DocumentBuilder({
       product_id: p.id,
       name: p.name,
       description: p.description ?? "",
-      hsn_sac: p.hsn_sac ?? "",
+      item_code: p.item_code ?? "",
       unit: p.unit,
       unit_price: trimZeros(price),
       tax_category_id: p.tax_category_id,
@@ -328,8 +348,12 @@ function DocumentBuilder({
       ...(isInvoice && form.due_date ? { due_date: form.due_date } : {}),
       ...(isInvoice ? { customer_po_number: form.customer_po_number.trim() || null } : {}),
       prices_include_tax: form.prices_include_tax,
-      ...(form.supply_type ? { supply_type: form.supply_type } : {}),
-      ...(form.place_of_supply ? { place_of_supply: form.place_of_supply } : {}),
+      ...(form.currency ? { currency: form.currency } : {}),
+      ...(form.exchange_rate.trim() ? { exchange_rate: form.exchange_rate.trim() } : {}),
+      ...(form.tax_treatment ? { tax_treatment: form.tax_treatment } : {}),
+      ...(form.place_of_supply_region ? { place_of_supply_region: form.place_of_supply_region } : {}),
+      ...(form.place_of_supply_country ? { place_of_supply_country: form.place_of_supply_country } : {}),
+      ...(form.sales_tax_rate_id ? { sales_tax_rate_id: form.sales_tax_rate_id } : {}),
       document_discount:
         form.discount_type && form.discount_value
           ? { type: form.discount_type, value: form.discount_value }
@@ -378,6 +402,10 @@ function DocumentBuilder({
   const lineErr = (i: number, f: string) =>
     fieldErrors[`items.${i}.${f}`] ?? previewError?.fieldErrors()[`items.${i}.${f}`];
   const activeTaxes = (taxes.data ?? []).filter((t) => !t.archived_at);
+  const docCurrency = form.currency || preview?.currency || baseCurrency;
+  const treatmentName = (t: TaxTreatment) =>
+    TREATMENTS[regime].find((x) => x.value === t)?.label.toLowerCase() ?? t;
+  const itemCodeLabel = pack.itemCodeLabel ?? "Item code";
 
   return (
     <>
@@ -395,6 +423,14 @@ function DocumentBuilder({
                 onChange={(c) => {
                   setCompany(c);
                   setContactId("");
+                  setForm((f) => ({
+                    ...f,
+                    currency: "",
+                    exchange_rate: "",
+                    tax_treatment: "",
+                    place_of_supply_region: "",
+                    place_of_supply_country: "",
+                  }));
                 }}
                 labelOf={(r) => String(r.name)}
                 placeholder="Search customers"
@@ -468,46 +504,114 @@ function DocumentBuilder({
             </Field>
           )}
           <Field
-            label="Place of supply"
-            htmlFor="q-pos"
+            label="Currency"
+            htmlFor="q-currency"
             hint={
-              preview
-                ? `Using ${placeOfSupplyLabel(preview.place_of_supply)}`
-                : "Worked out from the customer"
+              preview && !form.currency
+                ? `Using ${preview.currency}`
+                : "Defaults to the customer's billing currency"
             }
-            error={fieldErrors.place_of_supply}
+            error={fieldErrors.currency ?? previewError?.fieldErrors().currency}
           >
-            <Select
-              id="q-pos"
-              value={form.place_of_supply}
-              onChange={(e) => set("place_of_supply", e.target.value)}
-            >
-              <option value="">Automatic</option>
-              {STATES.map(([code, name]) => (
-                <option key={code} value={code}>
-                  {name} ({code})
-                </option>
-              ))}
-            </Select>
+            <CurrencySelect
+              id="q-currency"
+              value={form.currency}
+              onChange={(val) => set("currency", val)}
+              emptyLabel="Automatic"
+            />
           </Field>
-          <Field
-            label="Supply type"
-            htmlFor="q-supply"
-            error={fieldErrors.supply_type ?? previewError?.fieldErrors().supply_type}
-          >
-            <Select
-              id="q-supply"
-              value={form.supply_type}
-              onChange={(e) => set("supply_type", e.target.value)}
+          {docCurrency !== baseCurrency ? (
+            <Field
+              label={`Exchange rate (${baseCurrency} per 1 ${docCurrency})`}
+              htmlFor="q-rate"
+              hint={
+                isInvoice && pack.invoice.taxReportingCurrency === baseCurrency
+                  ? `Required: tax must also be stated in ${baseCurrency}`
+                  : "Optional; printed for reference"
+              }
+              error={fieldErrors.exchange_rate ?? previewError?.fieldErrors().exchange_rate}
             >
-              <option value="">Automatic</option>
-              {SUPPLY_TYPES.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
+              <Input
+                id="q-rate"
+                inputMode="decimal"
+                value={form.exchange_rate}
+                onChange={(e) => set("exchange_rate", e.target.value)}
+              />
+            </Field>
+          ) : null}
+          {regime !== "none" ? (
+            <Field
+              label="Tax treatment"
+              htmlFor="q-supply"
+              hint={
+                preview && !form.tax_treatment ? `Using ${treatmentName(preview.tax_treatment)}` : undefined
+              }
+              error={fieldErrors.tax_treatment ?? previewError?.fieldErrors().tax_treatment}
+            >
+              <Select
+                id="q-supply"
+                value={form.tax_treatment}
+                onChange={(e) => set("tax_treatment", e.target.value as TaxTreatment | "")}
+              >
+                <option value="">Automatic</option>
+                {TREATMENTS[regime].map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : null}
+          {regime === "in_gst" ? (
+            <Field
+              label="Place of supply"
+              htmlFor="q-pos"
+              hint={preview ? `Using ${placeOfSupplyLabel(preview)}` : "Worked out from the customer"}
+              error={fieldErrors.place_of_supply_region}
+            >
+              <RegionInput
+                id="q-pos"
+                country="IN"
+                value={form.place_of_supply_region}
+                onChange={(val) => set("place_of_supply_region", val)}
+              />
+            </Field>
+          ) : regime === "vat" ? (
+            <Field
+              label="Place of supply"
+              htmlFor="q-pos"
+              hint={preview ? `Using ${placeOfSupplyLabel(preview)}` : "Worked out from the customer"}
+              error={fieldErrors.place_of_supply_country}
+            >
+              <CountrySelect
+                id="q-pos"
+                value={form.place_of_supply_country}
+                onChange={(val) => set("place_of_supply_country", val)}
+              />
+            </Field>
+          ) : regime === "us_sales_tax" ? (
+            <Field
+              label="Sales tax rate"
+              htmlFor="q-str"
+              hint="Rate of the jurisdiction you collect for; defaults to your default rate"
+              error={fieldErrors.sales_tax_rate_id ?? previewError?.fieldErrors().sales_tax_rate_id}
+            >
+              <Select
+                id="q-str"
+                value={form.sales_tax_rate_id}
+                onChange={(e) => set("sales_tax_rate_id", e.target.value)}
+              >
+                <option value="">Default rate</option>
+                {(salesTaxRates.data ?? [])
+                  .filter((r) => !r.archived_at)
+                  .map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name} ({componentsLabel(r.components)})
+                    </option>
+                  ))}
+              </Select>
+            </Field>
+          ) : null}
           <Field label="Prices" htmlFor="q-incl">
             <Select
               id="q-incl"
@@ -578,12 +682,12 @@ function DocumentBuilder({
                         style={{ marginTop: 4 }}
                       />
                       <Input
-                        aria-label={`Line ${i + 1} HSN/SAC`}
-                        value={l.hsn_sac}
-                        placeholder="HSN/SAC"
-                        onChange={(e) => updateLine(i, { hsn_sac: e.target.value })}
+                        aria-label={`Line ${i + 1} ${itemCodeLabel}`}
+                        value={l.item_code}
+                        placeholder={pack.itemCodeLabel ? itemCodeLabel : `${itemCodeLabel} (optional)`}
+                        onChange={(e) => updateLine(i, { item_code: e.target.value })}
                         style={{ marginTop: 4 }}
-                        invalid={Boolean(lineErr(i, "hsn_sac"))}
+                        invalid={Boolean(lineErr(i, "item_code"))}
                       />
                     </td>
                     <td>
@@ -629,7 +733,7 @@ function DocumentBuilder({
                         >
                           <option value="">—</option>
                           <option value="percent">%</option>
-                          <option value="amount">₹</option>
+                          <option value="amount">{docCurrency}</option>
                         </Select>
                         <Input
                           aria-label={`Line ${i + 1} discount`}
@@ -660,7 +764,7 @@ function DocumentBuilder({
                       </Select>
                     </td>
                     <td className={s.lineAmount}>
-                      {preview?.lines[i] ? formatMoney(preview.lines[i]!.total) : "—"}
+                      {preview?.lines[i] ? formatMoney(preview.lines[i]!.total, preview.currency) : "—"}
                     </td>
                     <td>
                       <Button
@@ -699,7 +803,7 @@ function DocumentBuilder({
                 >
                   <option value="">None</option>
                   <option value="percent">Percent</option>
-                  <option value="amount">Amount (₹)</option>
+                  <option value="amount">Amount ({docCurrency})</option>
                 </Select>
                 <Input
                   aria-label="Document discount value"
@@ -751,11 +855,17 @@ function DocumentBuilder({
                     grand_total: preview.totals.grandTotal,
                   }}
                 />
-                {!preview.supplier_registered ? (
+                {!preview.supplier_registered && regime !== "none" ? (
                   <p className="muted" style={{ fontSize: 13 }}>
-                    No GST is charged: your organization has no active GST registration.
+                    No {pack.taxLabel} is charged: your organization has no active {pack.taxLabel}{" "}
+                    registration.
                   </p>
                 ) : null}
+                {preview.tax_notes.map((n) => (
+                  <p key={n} className="muted" style={{ fontSize: 13 }}>
+                    {TAX_NOTE_TEXT[n] ?? n}
+                  </p>
+                ))}
               </>
             ) : (
               <p className="muted" style={{ fontSize: 13 }}>

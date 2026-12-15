@@ -110,8 +110,9 @@ describe("constraints (DB-CON-001)", () => {
     await expect(
       asTenant(urls.app, a.orgId, (c) =>
         c.query(
-          `INSERT INTO gst_registrations (id, organization_id, gstin, state_code, legal_name, address_line1, city, postal_code)
-           VALUES ($1, $2, '27AAPFU0939F1ZV', '29', 'Alpha', 'Street 1', 'Bengaluru', '560001')`,
+          `INSERT INTO tax_registrations (id, organization_id, country, tax_id_type, tax_id, region_code, legal_name,
+             address_line1, city, postal_code)
+           VALUES ($1, $2, 'IN', 'IN_GSTIN', '27AAPFU0939F1ZV', '29', 'Alpha', 'Street 1', 'Bengaluru', '560001')`,
           [randomUUID(), a.orgId],
         ),
       ),
@@ -123,6 +124,7 @@ describe("migrations (DB-MIG-001)", () => {
   it("round-trips every migration down and back up on a fresh database", async () => {
     const fresh = await freshDatabase("veyra_sales_migtest");
     const log = () => {};
+    expect(await migrateDown({ ownerUrl: fresh.owner, log })).toBe("0005_global");
     expect(await migrateDown({ ownerUrl: fresh.owner, log })).toBe("0004_billing");
     expect(await migrateDown({ ownerUrl: fresh.owner, log })).toBe("0003_sales");
     expect(await migrateDown({ ownerUrl: fresh.owner, log })).toBe("0002_crm");
@@ -133,6 +135,7 @@ describe("migrations (DB-MIG-001)", () => {
       "0002_crm",
       "0003_sales",
       "0004_billing",
+      "0005_global",
     ]);
   });
 });

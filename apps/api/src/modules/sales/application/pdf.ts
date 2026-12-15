@@ -1,11 +1,20 @@
 import { createRequire } from "node:module";
-import { Decimal, GST_STATES } from "@veyra-sales/money";
+import { COUNTRIES, formatAmount, getCountryPack, regionName } from "@veyra-sales/country-packs";
+import {
+  Decimal,
+  GST_STATES,
+  amountInWords as amountInWordsFor,
+  convertAmount,
+  getCurrency,
+} from "@veyra-sales/money";
 import PDFDocument from "pdfkit";
 import { FOREIGN_COUNTRY_CODE } from "./document-builder.js";
 
 /**
- * Quotation PDF, rendered from the stored version snapshot (never live records), so a PDF
- * downloaded today and one downloaded next year are identical for the same version.
+ * Sales and billing PDFs, rendered from the stored snapshot (never live records), so a PDF
+ * downloaded today and one downloaded next year are identical for the same document.
+ * Labels follow the seller's country pack (GSTIN or TRN or VAT number, HSN/SAC, GST or VAT);
+ * amounts use the document currency's precision and the seller's locale for digit grouping.
  * Fonts: Noto Sans (SIL Open Font License) from @fontsource; the latin-ext subset carries "₹".
  */
 const require = createRequire(import.meta.url);
@@ -26,8 +35,12 @@ export interface PdfQuotation {
 export interface PdfSnapshot {
   issue_date: string;
   prices_include_tax: boolean;
-  place_of_supply: string | null;
-  supply_type: string;
+  currency: string;
+  exchange_rate: string | null;
+  tax_regime: string;
+  tax_treatment: string;
+  place_of_supply_region: string | null;
+  place_of_supply_country: string | null;
   supplier: Json;
   customer: Json;
   subtotal: string;
@@ -43,7 +56,7 @@ export interface PdfSnapshot {
     position: number;
     name: string;
     description: string | null;
-    hsn_sac: string | null;
+    item_code: string | null;
     unit: string;
     quantity: string;
     unit_price: string;
@@ -51,7 +64,7 @@ export interface PdfSnapshot {
     line_discount: string;
     document_discount: string;
     taxable: string;
-    gst_rate: string;
+    tax_rates: { code: string; rate: string }[];
     tax_total: string;
     total: string;
   }[];
@@ -66,70 +79,63 @@ export function formatIndian(value: string, places = 2): string {
   return `${d.isNegative() ? "-" : ""}${rest ? `${rest},` : ""}${last3}${frac ? `.${frac}` : ""}`;
 }
 
-const ONES = [
-  "",
-  "One",
-  "Two",
-  "Three",
-  "Four",
-  "Five",
-  "Six",
-  "Seven",
-  "Eight",
-  "Nine",
-  "Ten",
-  "Eleven",
-  "Twelve",
-  "Thirteen",
-  "Fourteen",
-  "Fifteen",
-  "Sixteen",
-  "Seventeen",
-  "Eighteen",
-  "Nineteen",
-];
-const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
-
-function below1000(n: number): string {
-  const h = Math.floor(n / 100);
-  const r = n % 100;
-  const tens = r < 20 ? ONES[r]! : `${TENS[Math.floor(r / 10)]}${r % 10 ? ` ${ONES[r % 10]}` : ""}`;
-  return [h ? `${ONES[h]} Hundred` : "", tens].filter(Boolean).join(" ");
-}
-
-/** "Rupees One Lakh Twenty Thousand and Fifty Paise Only" (Indian numbering: lakh, crore). */
+/** India GST wording, kept for callers of the Phase 3 API: "Rupees … Only". */
 export function amountInWords(value: string): string {
-  const [rupeesStr, paiseStr] = new Decimal(value).abs().toFixed(2).split(".");
-  let n = BigInt(rupeesStr!);
-  const parts: string[] = [];
-  const crore = n / 10000000n;
-  n %= 10000000n;
-  if (crore > 0n)
-    parts.push(
-      `${crore > 999n ? amountInWords(crore.toString()).replace(/^Rupees | Only$/g, "") : below1000(Number(crore))} Crore`,
-    );
-  const lakh = Number(n / 100000n);
-  n %= 100000n;
-  if (lakh) parts.push(`${below1000(lakh)} Lakh`);
-  const thousand = Number(n / 1000n);
-  n %= 1000n;
-  if (thousand) parts.push(`${below1000(thousand)} Thousand`);
-  if (n > 0n) parts.push(below1000(Number(n)));
-  const paise = Number(paiseStr);
-  const rupees = parts.length ? parts.join(" ") : "Zero";
-  return `Rupees ${rupees}${paise ? ` and ${below1000(paise)} Paise` : ""} Only`;
+  return amountInWordsFor(value, "INR", "indian");
 }
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v : null);
 
-function addressLines(a: Json | null | undefined): string[] {
+export function countryName(code: string | null | undefined): string | null {
+  if (!code) return null;
+  return COUNTRIES.find((c) => c.code === code)?.name ?? code;
+}
+
+function addressLines(a: Json | null | undefined, homeCountry: string): string[] {
   if (!a) return [];
-  const state = str(a.state_code) ? GST_STATES[a.state_code as string]?.name : null;
+  const country = str(a.country) ?? homeCountry;
+  // Snapshots from before the global model carry state_code (GST state) instead of region_code.
+  const region = str(a.region_name) ?? regionName(country, str(a.region_code) ?? str(a.state_code));
   return [
     str(a.line1),
     str(a.line2),
-    [str(a.city), state, str(a.postal_code)].filter(Boolean).join(", "),
+    [str(a.city), region, str(a.postal_code)].filter(Boolean).join(", "),
+    country !== homeCountry ? countryName(country) : null,
   ].filter((l): l is string => Boolean(l));
+}
+
+/** Notes that the tax treatment requires on the document (wording per regime). */
+export function treatmentNotes(regime: string, treatment: string): string[] {
+  const notes: Record<string, Record<string, string>> = {
+    in_gst: {
+      export_lut: "Supply meant for export under bond or letter of undertaking without payment of IGST",
+      export_with_payment: "Supply meant for export on payment of IGST",
+      sez_lut: "Supply to SEZ unit or developer under bond or letter of undertaking without payment of IGST",
+      sez_with_payment: "Supply to SEZ unit or developer on payment of IGST",
+    },
+    vat: {
+      reverse_charge: "Reverse charge: the customer must account for the VAT on this supply",
+      zero_rated: "Zero-rated supply",
+      out_of_scope: "Supply outside the scope of VAT",
+    },
+    us_sales_tax: { exempt: "Exempt from sales tax" },
+  };
+  const note = notes[regime]?.[treatment];
+  return note ? [note] : [];
+}
+
+/** Place of supply as printed: the GST state for India, otherwise the country (and region). */
+function placeOfSupply(v: PdfSnapshot, homeCountry: string): string | null {
+  if (v.tax_regime === "none") return null;
+  const region = v.place_of_supply_region;
+  if (v.tax_regime === "in_gst") {
+    if (region === FOREIGN_COUNTRY_CODE || (v.place_of_supply_country && v.place_of_supply_country !== "IN"))
+      return `Outside India${v.place_of_supply_country && v.place_of_supply_country !== "IN" ? ` (${countryName(v.place_of_supply_country)})` : ""}`;
+    return region ? `${GST_STATES[region]?.name ?? ""} (${region})` : "-";
+  }
+  const country = v.place_of_supply_country ?? homeCountry;
+  const regionLabel = region ? regionName(country, region) : null;
+  return [regionLabel, countryName(country)].filter(Boolean).join(", ");
 }
 
 /** What every sales and billing PDF shows. Values come from the stored snapshot. */
@@ -149,6 +155,8 @@ export interface PdfDocumentSpec {
   signature?: boolean;
   showReverseCharge?: boolean;
   reverseCharge?: boolean;
+  /** Print the total in words (billing setting; the country pack decides the wording). */
+  amountInWords?: boolean;
 }
 
 export interface PdfBranding {
@@ -220,6 +228,23 @@ export function renderDocumentPdf(spec: PdfDocumentSpec): Promise<Buffer> {
   const supplier = v.supplier;
   const customer = v.customer;
   const gray = "#555555";
+  const home = str(supplier.country) ?? "IN";
+  const pack = getCountryPack(home);
+  const locale = str(supplier.locale) ?? pack.locale;
+  const currency = v.currency;
+  const minor = getCurrency(currency).minorUnits;
+  const money = (value: string) => formatAmount(value, currency, locale);
+  const taxIdLine = (party: Json, fallback: string | null) => {
+    const id = str(party.tax_id) ?? str(party.gstin);
+    if (id) return `${str(party.tax_id_label) ?? "Tax ID"}: ${id}`;
+    return fallback;
+  };
+  const unregistered =
+    v.tax_regime === "in_gst"
+      ? "Not registered under GST"
+      : v.tax_regime === "vat"
+        ? "Not registered for VAT"
+        : null;
 
   // ---- header
   let headerTop = 40;
@@ -238,8 +263,9 @@ export function renderDocumentPdf(spec: PdfDocumentSpec): Promise<Buffer> {
     .fillColor("#111111")
     .text(String(supplier.legal_name ?? supplier.name), left, headerTop, { width: width * 0.6 });
   doc.font("regular").fontSize(9).fillColor(gray);
-  for (const l of addressLines(supplier.address as Json)) doc.text(l, { width: width * 0.6 });
-  doc.text(supplier.gstin ? `GSTIN: ${supplier.gstin}` : "Not registered under GST", { width: width * 0.6 });
+  for (const l of addressLines(supplier.address as Json, home)) doc.text(l, { width: width * 0.6 });
+  const supplierTaxId = taxIdLine(supplier, unregistered);
+  if (supplierTaxId) doc.text(supplierTaxId, { width: width * 0.6 });
   doc.font("bold").fontSize(18).fillColor(accent).text(spec.title, left, 40, { width, align: "right" });
   doc.font("regular").fontSize(9).fillColor(gray);
   let y = 64;
@@ -263,32 +289,32 @@ export function renderDocumentPdf(spec: PdfDocumentSpec): Promise<Buffer> {
     .fillColor("#111111")
     .text(String(customer.legal_name ?? customer.name), left, y + 12, { width: width / 2 - 10 });
   doc.font("regular").fontSize(9).fillColor(gray);
-  for (const l of addressLines(customer.address as Json)) doc.text(l, { width: width / 2 - 10 });
-  if (customer.gstin) doc.text(`GSTIN: ${customer.gstin}`, { width: width / 2 - 10 });
+  for (const l of addressLines(customer.address as Json, home)) doc.text(l, { width: width / 2 - 10 });
+  const customerTaxId = taxIdLine(customer, null);
+  if (customerTaxId) doc.text(customerTaxId, { width: width / 2 - 10 });
   const contact = customer.contact as Json | null;
   if (contact)
     doc.text(`Attn: ${[contact.name, contact.email, contact.phone].filter(Boolean).join(" · ")}`, {
       width: width / 2 - 10,
     });
   const leftBottom = doc.y;
-  const pos = v.place_of_supply;
-  const posName =
-    pos === FOREIGN_COUNTRY_CODE ? "Outside India" : pos ? `${GST_STATES[pos]?.name ?? ""} (${pos})` : "-";
-  doc
-    .font("bold")
-    .fontSize(9)
-    .fillColor(gray)
-    .text("PLACE OF SUPPLY", left + width / 2, y);
-  doc
-    .font("regular")
-    .fontSize(10)
-    .fillColor("#111111")
-    .text(posName, left + width / 2, y + 12);
-  if (v.supply_type !== "regular")
+  const posName = placeOfSupply(v, home);
+  doc.y = y;
+  if (posName) {
     doc
+      .font("bold")
       .fontSize(9)
       .fillColor(gray)
-      .text(`Supply type: ${v.supply_type.replace(/_/g, " ")}`);
+      .text("PLACE OF SUPPLY", left + width / 2, y);
+    doc
+      .font("regular")
+      .fontSize(10)
+      .fillColor("#111111")
+      .text(posName, left + width / 2, y + 12);
+  }
+  doc.font("regular").fontSize(9).fillColor(gray);
+  doc.text(`Currency: ${currency}`, left + width / 2, doc.y + (posName ? 0 : 12));
+  for (const note of treatmentNotes(v.tax_regime, v.tax_treatment)) doc.text(note, { width: width / 2 });
   if (v.prices_include_tax) doc.fontSize(9).fillColor(gray).text("Prices include tax");
   if (spec.showReverseCharge)
     doc
@@ -302,20 +328,23 @@ export function renderDocumentPdf(spec: PdfDocumentSpec): Promise<Buffer> {
       .fillColor(gray)
       .text("SHIP TO", left + width / 2, doc.y + 6);
     doc.font("regular");
-    for (const l of addressLines(customer.shipping_address as Json))
+    for (const l of addressLines(customer.shipping_address as Json, home))
       doc.text(l, left + width / 2, doc.y, { width: width / 2 });
   }
   y = Math.max(leftBottom, doc.y) + 16;
 
   // ---- items
+  // The code column shows when the country uses one (India HSN/SAC) or any line has a code.
+  const showCode = Boolean(pack.itemCodeLabel) || v.items.some((it) => it.item_code);
+  const showTax = v.tax_regime !== "none";
   const cols = [
     { key: "#", w: 22, align: "left" as const },
-    { key: "Item", w: 175, align: "left" as const },
-    { key: "HSN/SAC", w: 50, align: "left" as const },
+    { key: "Item", w: 175 + (showCode ? 0 : 50) + (showTax ? 0 : 36), align: "left" as const },
+    ...(showCode ? [{ key: pack.itemCodeLabel ?? "Code", w: 50, align: "left" as const }] : []),
     { key: "Qty", w: 48, align: "right" as const },
     { key: "Rate", w: 62, align: "right" as const },
     { key: "Discount", w: 52, align: "right" as const },
-    { key: "GST", w: 36, align: "right" as const },
+    ...(showTax ? [{ key: pack.taxLabel, w: 36, align: "right" as const }] : []),
     { key: "Taxable", w: 70, align: "right" as const },
   ];
   const header = () => {
@@ -340,17 +369,21 @@ export function renderDocumentPdf(spec: PdfDocumentSpec): Promise<Buffer> {
       y = 40;
       header();
     }
+    const discount = new Decimal(it.line_discount).plus(it.document_discount);
+    const rate = (it.tax_rates ?? []).reduce((sum, r) => sum.plus(r.rate), new Decimal(0));
     const cells = [
       String(it.position),
       name,
-      it.hsn_sac ?? "",
+      ...(showCode ? [it.item_code ?? ""] : []),
       `${qty(it.quantity)} ${it.unit}`,
-      formatIndian(it.unit_price, 2),
-      new Decimal(it.line_discount).plus(it.document_discount).isZero()
-        ? "-"
-        : formatIndian(new Decimal(it.line_discount).plus(it.document_discount).toFixed(2)),
-      `${new Decimal(it.gst_rate).toString()}%`,
-      formatIndian(it.taxable),
+      formatAmount(
+        new Decimal(it.unit_price).toDecimalPlaces(Math.max(minor, 2)).toString(),
+        currency,
+        locale,
+      ),
+      discount.isZero() ? "-" : money(discount.toFixed(minor)),
+      ...(showTax ? [it.tax_rates?.length ? `${rate.toString()}%` : "-"] : []),
+      money(it.taxable),
     ];
     let x = left;
     doc.fillColor("#111111");
@@ -386,10 +419,10 @@ export function renderDocumentPdf(spec: PdfDocumentSpec): Promise<Buffer> {
       .fontSize(strong ? 11 : 9)
       .fillColor("#111111");
     doc.text(label, labelX, y, { width: 140 });
-    const shown = formatIndian(value);
+    const shown = strong && currency !== "INR" ? `${currency} ${money(value)}` : money(value);
     const valueRight = labelX + 250;
     doc.text(shown, labelX + 140, y, { width: 110, align: "right" });
-    if (strong) {
+    if (strong && currency === "INR") {
       // The rupee sign comes from the latin-ext subset; place it just left of the amount.
       const amountWidth = doc.widthOfString(shown);
       doc.font("symbols");
@@ -398,11 +431,38 @@ export function renderDocumentPdf(spec: PdfDocumentSpec): Promise<Buffer> {
     }
     y += strong ? 18 : 13;
   }
-  doc
-    .font("regular")
-    .fontSize(8.5)
-    .fillColor(gray)
-    .text(amountInWords(v.grand_total), left, y + 2, { width });
+  // Where the seller's country states tax in its own currency (UK: total VAT in sterling,
+  // HMRC VAT Notice 700 §16.3; UAE: VAT in AED, Executive Regulation Art. 59), show the tax total
+  // converted at the document's exchange rate.
+  const reporting = pack.invoice.taxReportingCurrency;
+  if (reporting && reporting !== currency && v.exchange_rate && showTax) {
+    const converted = convertAmount(v.tax_total, v.exchange_rate, getCurrency(reporting).minorUnits);
+    doc
+      .font("regular")
+      .fontSize(8.5)
+      .fillColor(gray)
+      .text(
+        `${pack.taxLabel} in ${reporting} at 1 ${currency} = ${new Decimal(v.exchange_rate).toString()} ${reporting}: ${reporting} ${formatAmount(converted, reporting, locale)}`,
+        left,
+        y + 2,
+        { width },
+      );
+    y = doc.y + 2;
+  }
+  if (spec.amountInWords ?? true) {
+    doc
+      .font("regular")
+      .fontSize(8.5)
+      .fillColor(gray)
+      .text(
+        amountInWordsFor(v.grand_total, currency, pack.invoice.amountInWords ?? "international"),
+        left,
+        y + 2,
+        {
+          width,
+        },
+      );
+  }
   y = doc.y + 14;
 
   if (spec.summary?.length) {
@@ -412,7 +472,7 @@ export function renderDocumentPdf(spec: PdfDocumentSpec): Promise<Buffer> {
         .fontSize(strong ? 10.5 : 9)
         .fillColor(strong ? accent : "#111111");
       doc.text(label, labelX, y, { width: 140 });
-      doc.text(formatIndian(value), labelX + 140, y, { width: 110, align: "right" });
+      doc.text(money(value), labelX + 140, y, { width: 110, align: "right" });
       y += strong ? 16 : 13;
     }
     y += 8;

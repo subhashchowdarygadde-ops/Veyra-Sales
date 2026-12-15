@@ -8,7 +8,8 @@ import { Loading, PageHeader, Panel, Section } from "@/components/ui";
 import { ActivityRow } from "@/components/crm/activity-panel";
 import { crmStyles as cs } from "@/components/crm/common";
 import type { Activity, Pipeline } from "@/lib/crm";
-import { formatMoney } from "@/lib/format";
+import { formatMoneyList } from "@/lib/format";
+import { fromMinor, toMinor } from "@/lib/billing";
 
 /**
  * Dashboard: setup checklist and the CRM action center (activities due, follow-ups, pipeline),
@@ -16,8 +17,9 @@ import { formatMoney } from "@/lib/format";
  * numbers are shown in the meantime.
  */
 export default function DashboardPage() {
-  const { me, can } = useSession();
-  const gst = useResource<unknown[]>(can("org:read") ? "/gst-registrations" : null);
+  const session = useSession();
+  const { me, can, pack } = session;
+  const gst = useResource<unknown[]>(can("org:read") ? "/tax-registrations" : null);
   const members = useResource<unknown[]>(can("member:read") ? "/members" : null);
   const teams = useResource<unknown[]>(can("team:read") ? "/teams" : null);
   const org = me.organizations.find((o) => o.id === me.active_organization_id);
@@ -25,9 +27,9 @@ export default function DashboardPage() {
   const steps = [
     {
       done: (gst.data?.length ?? 0) > 0,
-      label: "Add your GST registration",
-      href: "/settings/gst",
-      show: can("org:read"),
+      label: `Add your ${pack.taxLabel} registration`,
+      href: "/settings/tax-registrations",
+      show: can("org:read") && session.org?.tax_regime !== "none",
     },
     {
       done: (members.data?.length ?? 0) > 1,
@@ -81,8 +83,7 @@ interface BoardSummary {
     name: string;
     kind: string;
     deal_count: number;
-    total_value: string;
-    weighted_value: string;
+    totals: { currency: string; value: string; weighted_value: string }[];
   }[];
 }
 
@@ -100,8 +101,13 @@ function ActionCenter() {
   const board = useResource<BoardSummary>(main ? `/pipelines/${main.id}/board?per_stage=1` : null);
   if (!canActivities && !can("deal:read")) return null;
   const open = board.data?.stages.filter((s) => s.kind === "open") ?? [];
-  const sum = (key: "total_value" | "weighted_value") =>
-    open.reduce((acc, s) => addDecimalStrings(acc, s[key]), "0.00");
+  // Pipeline value per currency, summed exactly; currencies are never added together.
+  const sum = (key: "value" | "weighted_value") => {
+    const by = new Map<string, bigint>();
+    for (const st of open)
+      for (const t of st.totals) by.set(t.currency, (by.get(t.currency) ?? 0n) + toMinor(t[key], t.currency));
+    return [...by].map(([currency, v]) => ({ currency, value: fromMinor(v, currency) }));
+  };
   const reload = () => {
     void due.reload();
     void overdue.reload();
@@ -137,11 +143,11 @@ function ActionCenter() {
           <>
             <div className={cs.stat}>
               <dt>Open pipeline ({open.reduce((n, s) => n + s.deal_count, 0)} deals)</dt>
-              <dd>{formatMoney(sum("total_value"))}</dd>
+              <dd>{formatMoneyList(sum("value"))}</dd>
             </div>
             <div className={cs.stat}>
               <dt>Weighted pipeline</dt>
-              <dd>{formatMoney(sum("weighted_value"))}</dd>
+              <dd>{formatMoneyList(sum("weighted_value"))}</dd>
             </div>
           </>
         ) : null}
@@ -166,14 +172,4 @@ function ActionCenter() {
       ) : null}
     </>
   );
-}
-
-/** Adds two non-negative 2-decimal strings exactly (display totals; no floats). */
-function addDecimalStrings(a: string, b: string): string {
-  const toCents = (x: string) => {
-    const [i = "0", f = ""] = x.split(".");
-    return BigInt(i) * 100n + BigInt((f + "00").slice(0, 2));
-  };
-  const cents = toCents(a) + toCents(b);
-  return `${cents / 100n}.${String(cents % 100n).padStart(2, "0")}`;
 }

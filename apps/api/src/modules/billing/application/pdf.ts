@@ -1,14 +1,21 @@
 import { createRequire } from "node:module";
-import { Decimal, GST_STATES } from "@veyra-sales/money";
+import { formatAmount, getCountryPack, regionName } from "@veyra-sales/country-packs";
+import { Decimal } from "@veyra-sales/money";
 import PDFDocument from "pdfkit";
-import { formatIndian, renderDocumentPdf, type PdfSnapshot } from "../../sales/index.js";
+import { renderDocumentPdf, type PdfSnapshot } from "../../sales/index.js";
 import type { BillingSettings } from "./billing-common.js";
 
 /**
- * Billing PDFs. Invoices carry the CGST Rule 46 particulars [Verify with a CA]: supplier name,
- * address and GSTIN; a unique serial number; date; recipient name, address and GSTIN; HSN/SAC;
- * description; quantity and unit; value; taxable value after discount; rate and amount of each tax;
- * place of supply with state; whether tax is payable on reverse charge; and a signature line.
+ * Billing PDFs. The title and particulars follow the seller's country pack:
+ * - India GST: the CGST Rule 46 particulars [Verify with a CA]: supplier name, address and GSTIN;
+ *   a unique serial number; date; recipient name, address and GSTIN; HSN/SAC; description; quantity
+ *   and unit; value; taxable value after discount; rate and amount of each tax; place of supply with
+ *   state; whether tax is payable on reverse charge; and a signature line. "Bill of Supply" when
+ *   the seller is not registered.
+ * - UK VAT (HMRC VAT Notice 700 §16.3 [Verify]) and UAE VAT (Executive Regulation Art. 59
+ *   [Verify]): seller VAT number or TRN, customer number where registered, rate and VAT per rate,
+ *   and the VAT total in GBP / AED when the invoice is in another currency.
+ * - US: an invoice with sales tax by jurisdiction; no federal invoice format applies.
  */
 type Json = Record<string, unknown>;
 
@@ -31,9 +38,18 @@ export function renderInvoicePdf(data: { invoice: Json; settings: BillingSetting
       balance_due: string;
       reverse_charge: boolean;
       customer_po_number: string | null;
-      supplier: { registered?: boolean };
+      supplier: { registered?: boolean; country?: string; gstin?: string | null; tax_id?: string | null };
     };
-  const registered = inv.supplier.registered !== false;
+  // Snapshots from before the global model have no `registered` flag; a GSTIN meant registered.
+  const registered = inv.supplier.registered ?? Boolean(inv.supplier.tax_id ?? inv.supplier.gstin);
+  const pack = getCountryPack(inv.supplier.country ?? "IN");
+  const title = (
+    inv.tax_regime === "none"
+      ? "Invoice"
+      : registered
+        ? pack.invoice.titleRegistered
+        : pack.invoice.titleUnregistered
+  ).toUpperCase();
   const meta: [string, string][] = [
     ["Invoice no.", inv.number],
     ["Invoice date", inv.issue_date],
@@ -53,7 +69,7 @@ export function renderInvoicePdf(data: { invoice: Json; settings: BillingSetting
   if (!new Decimal(inv.credits_applied).isZero()) summary.push(["Credits applied", inv.credits_applied]);
   if (summary.length || inv.status !== "draft") summary.push(["Balance due", inv.balance_due, true]);
   return renderDocumentPdf({
-    title: registered ? "TAX INVOICE" : "INVOICE",
+    title,
     meta,
     stamp,
     issueDate: inv.issued_at ?? new Date(),
@@ -68,8 +84,10 @@ export function renderInvoicePdf(data: { invoice: Json; settings: BillingSetting
       ["Notes", inv.notes],
     ],
     signature: true,
-    showReverseCharge: registered,
+    // India GST asks every tax invoice to say whether tax is payable on reverse charge.
+    showReverseCharge: registered && inv.tax_regime === "in_gst",
     reverseCharge: inv.reverse_charge,
+    amountInWords: data.settings.show_amount_in_words,
   });
 }
 
@@ -85,8 +103,12 @@ export function renderCreditNotePdf(data: { creditNote: Json; settings: BillingS
     issued_at: Date | string | null;
     supplier: Json;
     customer: Json;
-    supply_type: string;
-    place_of_supply: string | null;
+    currency: string;
+    exchange_rate: string | null;
+    tax_regime: string;
+    tax_treatment: string;
+    place_of_supply_region: string | null;
+    place_of_supply_country: string | null;
     taxable_total: string;
     tax_totals: { type: string; rate: string; amount: string }[];
     tax_total: string;
@@ -97,12 +119,16 @@ export function renderCreditNotePdf(data: { creditNote: Json; settings: BillingS
   const snapshot: PdfSnapshot = {
     issue_date: cn.issue_date,
     prices_include_tax: false,
-    place_of_supply: cn.place_of_supply,
-    supply_type: cn.supply_type,
+    currency: cn.currency,
+    exchange_rate: cn.exchange_rate,
+    tax_regime: cn.tax_regime,
+    tax_treatment: cn.tax_treatment,
+    place_of_supply_region: cn.place_of_supply_region,
+    place_of_supply_country: cn.place_of_supply_country,
     supplier: cn.supplier,
     customer: cn.customer,
     subtotal: cn.taxable_total,
-    discount_total: "0.00",
+    discount_total: "0",
     taxable_total: cn.taxable_total,
     tax_totals: cn.tax_totals,
     tax_total: cn.tax_total,
@@ -127,6 +153,7 @@ export function renderCreditNotePdf(data: { creditNote: Json; settings: BillingS
     branding: branding(data.settings),
     sections: [["Reason", `${cn.reason.replace(/_/g, " ")}${cn.reason_note ? `: ${cn.reason_note}` : ""}`]],
     signature: true,
+    amountInWords: data.settings.show_amount_in_words,
   });
 }
 
@@ -137,10 +164,17 @@ const FONT = {
 };
 
 export interface StatementData {
-  organization: { display_name: string; legal_name: string | null };
-  customer: { name: string; legal_name: string | null; gstin: string | null; address: Json | null };
+  organization: { display_name: string; legal_name: string | null; country: string; locale: string };
+  customer: {
+    name: string;
+    legal_name: string | null;
+    tax_id: string | null;
+    tax_id_type: string | null;
+    address: Json | null;
+  };
   from: string;
   to: string;
+  currency: string;
   opening_balance: string;
   closing_balance: string;
   total_debits: string;
@@ -158,7 +192,10 @@ export interface StatementData {
 }
 
 /** Customer statement: opening balance, transactions with running balance, closing balance. */
-export function renderStatementPdf(s: StatementData, settings: BillingSettings): Promise<Buffer> {
+export function renderStatementPdf(
+  s: StatementData,
+  settings: Pick<BillingSettings, "accent_color" | "footer_text">,
+): Promise<Buffer> {
   const doc = new PDFDocument({
     size: "A4",
     margins: { top: 40, bottom: 50, left: 40, right: 40 },
@@ -189,7 +226,7 @@ export function renderStatementPdf(s: StatementData, settings: BillingSettings):
     .font("regular")
     .fontSize(9)
     .fillColor("#555555")
-    .text(`${s.from} to ${s.to}`, left, 62, { width, align: "right" });
+    .text(`${s.from} to ${s.to} · amounts in ${s.currency}`, left, 62, { width, align: "right" });
   let y = 90;
   doc.font("bold").fontSize(9).fillColor("#555555").text("CUSTOMER", left, y);
   doc
@@ -203,13 +240,18 @@ export function renderStatementPdf(s: StatementData, settings: BillingSettings):
     for (const l of [
       a.line1,
       a.line2,
-      [a.city, a.state_code ? GST_STATES[a.state_code as string]?.name : null, a.postal_code]
+      [
+        a.city,
+        (a.region_name as string | null) ??
+          regionName(String(a.country ?? s.organization.country), a.region_code as string),
+        a.postal_code,
+      ]
         .filter(Boolean)
         .join(", "),
     ])
       if (l) doc.text(String(l));
   }
-  if (s.customer.gstin) doc.text(`GSTIN: ${s.customer.gstin}`);
+  if (s.customer.tax_id) doc.text(`Tax ID: ${s.customer.tax_id}`);
   y = doc.y + 14;
   const cols = [
     { k: "Date", w: 62, a: "left" as const },
@@ -246,27 +288,21 @@ export function renderStatementPdf(s: StatementData, settings: BillingSettings):
     });
     y += h;
   };
-  const amt = (v: string) => (new Decimal(v).isZero() ? "" : formatIndian(v));
+  const money = (v: string) => formatAmount(v, s.currency, s.organization.locale);
+  const amt = (v: string) => (new Decimal(v).isZero() ? "" : money(v));
   head();
-  row([s.from, "", "Opening balance", "", "", formatIndian(s.opening_balance)], true);
+  row([s.from, "", "Opening balance", "", "", money(s.opening_balance)], true);
   for (const e of s.entries)
-    row([e.date, e.reference ?? "", e.description, amt(e.debit), amt(e.credit), formatIndian(e.balance)]);
+    row([e.date, e.reference ?? "", e.description, amt(e.debit), amt(e.credit), money(e.balance)]);
   row(
-    [
-      s.to,
-      "",
-      "Closing balance",
-      formatIndian(s.total_debits),
-      formatIndian(s.total_credits),
-      formatIndian(s.closing_balance),
-    ],
+    [s.to, "", "Closing balance", money(s.total_debits), money(s.total_credits), money(s.closing_balance)],
     true,
   );
   y += 12;
   doc.font("regular").fontSize(9).fillColor("#111111");
-  doc.text(`Outstanding invoices: INR ${formatIndian(s.outstanding_invoices)}`, left, y);
-  doc.text(`Unapplied payments and credits: INR ${formatIndian(s.unapplied_credits)}`);
-  doc.font("bold").text(`Net balance due: INR ${formatIndian(s.closing_balance)}`);
+  doc.text(`Outstanding invoices: ${s.currency} ${money(s.outstanding_invoices)}`, left, y);
+  doc.text(`Unapplied payments and credits: ${s.currency} ${money(s.unapplied_credits)}`);
+  doc.font("bold").text(`Net balance due: ${s.currency} ${money(s.closing_balance)}`);
   const range = doc.bufferedPageRange();
   for (let i = range.start; i < range.start + range.count; i++) {
     doc.switchToPage(i);

@@ -17,9 +17,14 @@ export type AddressIssue = {
 
 /**
  * Validate an address against the country's format. Customers can be in any country: the rules
- * come from the customer's country pack, not the seller's.
+ * come from the customer's country pack, not the seller's. With `postalOptional`, a missing postal
+ * code is accepted (CRM records are often incomplete); a postal code that is given must still fit
+ * the country's format.
  */
-export function validateAddress(address: AddressInput): AddressIssue[] {
+export function validateAddress(
+  address: AddressInput,
+  options: { postalOptional?: boolean } = {},
+): AddressIssue[] {
   const issues: AddressIssue[] = [];
   const country = address.country.toUpperCase();
   if (!isCountryCode(country)) return [{ field: "country", message: "Choose a country" }];
@@ -37,7 +42,7 @@ export function validateAddress(address: AddressInput): AddressIssue[] {
   }
   const postal = address.postalCode?.trim() ?? "";
   if (!postal) {
-    if (format.postalRequired)
+    if (format.postalRequired && !options.postalOptional)
       issues.push({ field: "postalCode", message: `${format.postalLabel} is required` });
   } else if (format.postalPattern && !format.postalPattern.test(postal)) {
     issues.push({ field: "postalCode", message: `Enter a valid ${format.postalLabel}` });

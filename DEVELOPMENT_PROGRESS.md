@@ -3,7 +3,7 @@
 Statuses: Not Started · Planned · In Progress · Implemented · Testing · Verified · Blocked
 "Verified" means tests were executed and passed. Test evidence: `docs/testing/TEST_REPORT.md`.
 
-Last updated: 15 Dec 2026 (Phase 4)
+Last updated: 16 Dec 2026 (Global foundation)
 
 ## Phase 0: Discovery and blueprint: Implemented (awaiting product-owner review)
 
@@ -79,6 +79,22 @@ Last updated: 15 Dec 2026 (Phase 4)
 | Access and isolation (scenarios 7, 8 for billing), customer link (scenario 9)                          | Verified                                   | billing routes, RLS, app_find_invoice_share                                                       | 2 / 2 / 2 (+DB 2)                  | SECURITY                    | Customer portal beyond the single-invoice link is Phase 5                                           |
 | Email delivery over SMTP with retries                                                                  | Verified (real local SMTP server in tests) | shared/email.ts                                                                                   | 1 / 1 / 1                          | DEPLOYMENT                  | Bounce and complaint handling (SES notifications) not yet processed                                 |
 | Billing screens                                                                                        | Verified                                   | apps/web (invoices, payments, credit notes, receivables, statement, billing settings, /i/[token]) | 1 / 1 / 1 (E2E-006)                | apps/web README             | —                                                                                                   |
+
+## Global foundation (before Phase 5): Implemented (awaiting review)
+
+Approved in the brief "VEYRA Sales: Global-first brief and change plan". Delivered in two pull requests: #5 (country packs, currencies, tax regimes in `packages/`, ADR-0006) and Global foundation 2 (schema `0005_global`, API, web UI, tests).
+
+| Item                                               | Status      | Evidence                                                                 |
+| -------------------------------------------------- | ----------- | ------------------------------------------------------------------------ |
+| (a) Reference data, country packs, localization    | Implemented | `packages/country-packs`, 15 tests                                       |
+| (b) Tax engine; India GST gives identical results  | Verified    | Phase 3 and 4 GST tests unchanged and passing; `DB-GLB-*`                |
+| (c) VAT, US manual sales tax, no tax               | Verified    | `apps/api/test/global.test.ts`, E2E-GLB-001…003                          |
+| (d) Per-document currency                          | Verified    | GLB-CUR tests, board totals per currency, E2E-GLB-002                    |
+| (e) Addresses, phones, tax IDs                     | Verified    | country-pack and API validation tests, E2E-GLB-001                       |
+| (f) UI, templates, i18n catalogue                  | Implemented | Shared vocabulary in the catalogue; remaining strings move incrementally |
+| (g) India migration and E2E for India, UAE, UK, US | Verified    | `DB-MIG-001` round trip, `database/tests/global-schema.test.ts`, 9/9 E2E |
+
+Out of scope for the MVP: multiple legal entities, e-invoicing, automatic US tax lookup, exchange-rate feeds, non-English and right-to-left layouts, data residency outside Mumbai.
 
 ## Phases 5–7
 

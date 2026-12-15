@@ -1,48 +1,23 @@
 # Test Report
 
-Execution date: 15 Dec 2026 · Environment: Linux, Node 22, PostgreSQL 16.15 (local server; CI uses the `postgres:16` service container) · Commit: Phase 4 branch `phase-4-billing`.
+Execution date: 15–16 Dec 2026 (IST) · Environment: Linux, Node 22, PostgreSQL 16 (local server; CI uses the `postgres:16` service container), Chromium via Playwright 1.66 · Branch: `global-foundation-2`.
 
-**Summary: 137 written · 137 executed · 137 passed · 0 failed** (30 money + 26 database + 75 API + 6 end-to-end in Chrome). No tests skipped. The end-to-end suite was run three times in a row after the last change, passing each time.
+**Summary: 184 written · 184 executed · 184 passed · 0 failed** (47 money + 15 country packs + 30 database + 83 API + 9 end-to-end in the browser). No tests skipped. The table below was generated from the JSON reporters of that run; the end-to-end suite passed in two consecutive full runs after the last change.
 
-Financial verification: `FIN-010` compares the calculation engine with an independent integer-only (BigInt paise) implementation on 3,000 seeded random documents; `FIN-001…006` use hand-computed expected values with the working in comments.
+Financial verification: `FIN-010` compares the calculation engine with an independent integer-only (BigInt minor units) implementation on 3,000 seeded random documents; `FIN-001…006` use hand-computed expected values with the working in comments. India GST results are unchanged by the regime-neutral engine: the Phase 3 and 4 GST tests run unmodified in their assertions against the new tax model.
 
-Not yet covered (planned): performance tests (k6); online payments and webhooks (Phase 5); the full customer portal beyond the single-invoice link (Phase 5). Critical scenarios: 1 (CRM-LD-003/004, E2E-003), 2 (SAL-Q-001, E2E-005), 3 (SAL-SO-001, BIL-INV-001, E2E-006), 4 (BIL-PAY-001, E2E-006), 5 (BIL-OVD-001 with a test clock, E2E-006 with a back-dated invoice), 6 (BIL-CN-001, E2E-006), 7 (CRM-VIS-001, BIL-SEC-001), 8 (TEN-001/002, CRM-TEN-001, DB-RLS, DB-BIL-001/004, BIL-SEC-001), 9 for invoices (BIL-SEC-002, DB-BIL-005, E2E-006), 10 (BIL-CON-001). Financial workflows are tested against a real PostgreSQL database with no mocks; BIL-EMAIL-001 delivers to a real local SMTP server.
+Global foundation coverage: country packs (IN, AE, GB, US, generic) for reference data, tax IDs, phones and addresses; VAT, US manual sales tax and no-tax regimes; per-document currency with currency minor units (JPY 0, USD 2, and so on) enforced by a database scale trigger; exchange rate required where the tax reporting currency is the base currency (UAE, UK); totals, receivables and pipeline values reported per currency and never converted. End-to-end: E2E-GLB-001 (UK seller, VAT invoice in pounds), E2E-GLB-002 (UAE seller, US dollar invoice with AED rate), E2E-GLB-003 (US seller, state and district sales tax), plus the India suite E2E-001…006.
+
+Not yet covered (planned): performance tests (k6); online payments and webhooks (Phase 5); the full customer portal beyond the single-invoice link (Phase 5); non-English locales and right-to-left layout (out of MVP scope). Critical scenarios: 1 (CRM-LD-003/004, E2E-003), 2 (SAL-Q-001, E2E-005), 3 (SAL-SO-001, BIL-INV-001, E2E-006), 4 (BIL-PAY-001, E2E-006), 5 (BIL-OVD-001 with a test clock, E2E-006 with a back-dated invoice), 6 (BIL-CN-001, E2E-006), 7 (CRM-VIS-001, BIL-SEC-001), 8 (TEN-001/002, CRM-TEN-001, DB-RLS, DB-BIL-001/004, BIL-SEC-001), 9 for invoices (BIL-SEC-002, DB-BIL-005, E2E-006), 10 (BIL-CON-001). Financial workflows are tested against a real PostgreSQL database with no mocks; BIL-EMAIL-001 delivers to a real local SMTP server.
+
+Fixes found by tests in this round: the pipeline board summed deal values across currencies (now totals per currency, CRM board test adds a USD deal); deal products rounded to 2 decimals (JPY test GLB-CUR-001 now expects whole yen); E2E-006 computed its back-dated invoice date in the container's UTC clock while the organization counts days in India time, so it failed between 00:00 and 05:30 IST (now computed in Asia/Kolkata, not loosened). The end-to-end web server raises the per-IP rate limit to 5,000 a minute because all nine browser tests share one IP; production keeps 300.
 
 | File | Test | Result |
 |---|---|---|
-| `apps/api/test/platform.test.ts` | authentication (AUTH) > AUTH-001 signs up, sets session + CSRF cookies and returns /me | Pass |
-| `apps/api/test/platform.test.ts` | authentication (AUTH) > AUTH-002 rejects a duplicate email (case-insensitive) | Pass |
-| `apps/api/test/platform.test.ts` | authentication (AUTH) > AUTH-003 validates input with field-level errors | Pass |
-| `apps/api/test/platform.test.ts` | authentication (AUTH) > AUTH-004 logs in only with the right password and does not reveal which part was wrong | Pass |
-| `apps/api/test/platform.test.ts` | authentication (AUTH) > AUTH-005 logout revokes the session server-side | Pass |
-| `apps/api/test/platform.test.ts` | authentication (AUTH) > AUTH-006 sessions expire | Pass |
-| `apps/api/test/platform.test.ts` | authentication (AUTH) > AUTH-007 rejects state-changing requests without the CSRF token | Pass |
-| `apps/api/test/platform.test.ts` | authentication (AUTH) > AUTH-008 rate-limits login attempts | Pass |
-| `apps/api/test/platform.test.ts` | organizations and roles (ORG) > ORG-001 onboarding creates the org, seeds 7 system roles and makes the creator owner | Pass |
-| `apps/api/test/platform.test.ts` | organizations and roles (ORG) > ORG-002 rejects a taken slug | Pass |
-| `apps/api/test/platform.test.ts` | organizations and roles (ORG) > ORG-003 updates the profile with validation and audits the change | Pass |
-| `apps/api/test/platform.test.ts` | organizations and roles (ORG) > ORG-004 custom roles can be created; system roles cannot be edited | Pass |
-| `apps/api/test/platform.test.ts` | organizations and roles (ORG) > ORG-005 validates GSTINs and makes the first registration the default | Pass |
-| `apps/api/test/platform.test.ts` | members, invitations and permissions (MEM / AUTHZ) > MEM-001 invitation accept creates an account and membership; tokens are single-use | Pass |
-| `apps/api/test/platform.test.ts` | members, invitations and permissions (MEM / AUTHZ) > MEM-002 expired invitations cannot be accepted | Pass |
-| `apps/api/test/platform.test.ts` | members, invitations and permissions (MEM / AUTHZ) > AUTHZ-001 a sales rep cannot administer the organization | Pass |
-| `apps/api/test/platform.test.ts` | members, invitations and permissions (MEM / AUTHZ) > AUTHZ-002 owner access is protected: admins cannot change owners, the last owner stays | Pass |
-| `apps/api/test/platform.test.ts` | members, invitations and permissions (MEM / AUTHZ) > AUTHZ-003 role changes take effect on the next request | Pass |
-| `apps/api/test/platform.test.ts` | tenant isolation through the API (TEN) > TEN-001 a user of org B cannot see or touch org A through ids, sessions or payloads | Pass |
-| `apps/api/test/platform.test.ts` | tenant isolation through the API (TEN) > TEN-002 a member of two orgs sees each org's data only while it is active | Pass |
-| `apps/api/test/platform.test.ts` | audit and API conventions (AUD / API) > AUD-001 records onboarding and membership events with pagination | Pass |
-| `apps/api/test/platform.test.ts` | audit and API conventions (AUD / API) > API-001 uses the standard error envelope for unknown routes and unauthenticated calls | Pass |
-| `apps/api/test/platform.test.ts` | audit and API conventions (AUD / API) > API-002 publishes an OpenAPI document and health checks | Pass |
-| `database/tests/rls.test.ts` | tenant isolation via row-level security (DB-RLS-001..006) > sees no tenant rows when no tenant is set | Pass |
-| `database/tests/rls.test.ts` | tenant isolation via row-level security (DB-RLS-001..006) > sees only its own tenant's rows | Pass |
-| `database/tests/rls.test.ts` | tenant isolation via row-level security (DB-RLS-001..006) > cannot insert rows for another tenant | Pass |
-| `database/tests/rls.test.ts` | tenant isolation via row-level security (DB-RLS-001..006) > cannot update or delete another tenant's rows (zero rows affected) | Pass |
-| `database/tests/rls.test.ts` | tenant isolation via row-level security (DB-RLS-001..006) > composite foreign keys stop cross-tenant references even for the owner role | Pass |
-| `database/tests/rls.test.ts` | tenant isolation via row-level security (DB-RLS-001..006) > membership lookup function returns only the given user's organizations | Pass |
-| `database/tests/rls.test.ts` | audit log is append-only (DB-AUD-001) > the app role cannot update or delete audit rows | Pass |
-| `database/tests/rls.test.ts` | audit log is append-only (DB-AUD-001) > even the owner role is blocked by the trigger | Pass |
-| `database/tests/rls.test.ts` | constraints (DB-CON-001) > rejects a GSTIN whose state code differs from the registration state | Pass |
-| `database/tests/rls.test.ts` | migrations (DB-MIG-001) > round-trips down and up on a fresh database | Pass |
+| `packages/money/test/credit.test.ts` | calculateCreditNote (FIN-040..043) > FIN-040 credits part of a line at the original rates | Pass |
+| `packages/money/test/credit.test.ts` | calculateCreditNote (FIN-040..043) > FIN-041 successive credit notes reverse exactly the tax of a tax-inclusive invoice | Pass |
+| `packages/money/test/credit.test.ts` | calculateCreditNote (FIN-040..043) > FIN-042 a full credit with round-off matches the rounded invoice total | Pass |
+| `packages/money/test/credit.test.ts` | calculateCreditNote (FIN-040..043) > FIN-043 refuses to credit more than is left on a line, zero amounts or sub-paise amounts | Pass |
 | `packages/money/test/document.reference.test.ts` | calculateDocument vs integer reference implementation > matches on 3,000 random tax-exclusive documents | Pass |
 | `packages/money/test/document.test.ts` | calculateDocument: tax-exclusive > intra-state with line discount, fractional quantity and round-off (FIN-001) | Pass |
 | `packages/money/test/document.test.ts` | calculateDocument: tax-exclusive > inter-state IGST with a fixed document discount allocated by largest remainder (FIN-002) | Pass |
@@ -51,6 +26,23 @@ Not yet covered (planned): performance tests (k6); online payments and webhooks 
 | `packages/money/test/document.test.ts` | calculateDocument: tax-inclusive > back-calculates an exact taxable value (FIN-005) | Pass |
 | `packages/money/test/document.test.ts` | calculateDocument: tax-inclusive > absorbs a rounding residual so the line still equals the inclusive price (FIN-006) | Pass |
 | `packages/money/test/document.test.ts` | calculateDocument: validation > rejects floats, empty documents and invalid discounts (FIN-007) | Pass |
+| `packages/money/test/global.test.ts` | resolveTax: India GST regime (TAX-IN-001..003) > TAX-IN-001 intra-state splits GST into CGST + SGST and adds cess | Pass |
+| `packages/money/test/global.test.ts` | resolveTax: India GST regime (TAX-IN-001..003) > TAX-IN-002 inter-state gives IGST; export under LUT gives no tax and a note | Pass |
+| `packages/money/test/global.test.ts` | resolveTax: India GST regime (TAX-IN-001..003) > TAX-IN-003 non-taxable categories carry no tax; VAT codes are rejected | Pass |
+| `packages/money/test/global.test.ts` | resolveTax: VAT regime (TAX-VAT-001..004) > TAX-VAT-001 standard supply charges the configured rate | Pass |
+| `packages/money/test/global.test.ts` | resolveTax: VAT regime (TAX-VAT-001..004) > TAX-VAT-002 zero-rated category or supply shows VAT at 0 % | Pass |
+| `packages/money/test/global.test.ts` | resolveTax: VAT regime (TAX-VAT-001..004) > TAX-VAT-003 reverse charge and out-of-scope supplies charge nothing and carry a note | Pass |
+| `packages/money/test/global.test.ts` | resolveTax: VAT regime (TAX-VAT-001..004) > TAX-VAT-004 exempt has no tax line; invalid rates are rejected | Pass |
+| `packages/money/test/global.test.ts` | resolveTax: US sales tax and no-tax regimes (TAX-US-001, TAX-NONE-001) > TAX-US-001 applies jurisdiction components unless exempt | Pass |
+| `packages/money/test/global.test.ts` | resolveTax: US sales tax and no-tax regimes (TAX-US-001, TAX-NONE-001) > TAX-NONE-001 no tax | Pass |
+| `packages/money/test/global.test.ts` | currencies and multi-currency documents (CUR-001..003) > CUR-001 minor units follow ISO 4217 | Pass |
+| `packages/money/test/global.test.ts` | currencies and multi-currency documents (CUR-001..003) > CUR-002 a 3-decimal currency rounds lines and totals to fils | Pass |
+| `packages/money/test/global.test.ts` | currencies and multi-currency documents (CUR-001..003) > CUR-003 a zero-decimal currency and a UAE VAT document | Pass |
+| `packages/money/test/global.test.ts` | currencies and multi-currency documents (CUR-001..003) > CUR-004 converts a tax total into the reporting currency | Pass |
+| `packages/money/test/global.test.ts` | amount in words (WORDS-001) > uses Indian or international grouping and the currency's unit names | Pass |
+| `packages/money/test/global.test.ts` | renderDocumentNumber (NUM-010..012) > NUM-010 renders the default pattern for April and calendar years | Pass |
+| `packages/money/test/global.test.ts` | renderDocumentNumber (NUM-010..012) > NUM-011 enforces the pack's maximum length | Pass |
+| `packages/money/test/global.test.ts` | renderDocumentNumber (NUM-010..012) > NUM-012 rejects unknown tokens and patterns without a sequence | Pass |
 | `packages/money/test/gst-balance-numbering.test.ts` | resolveGstComponents (GST-001..006) > splits intra-state supply into CGST + SGST | Pass |
 | `packages/money/test/gst-balance-numbering.test.ts` | resolveGstComponents (GST-001..006) > uses IGST for inter-state supply | Pass |
 | `packages/money/test/gst-balance-numbering.test.ts` | resolveGstComponents (GST-001..006) > uses UTGST inside a union territory without legislature | Pass |
@@ -69,13 +61,65 @@ Not yet covered (planned): performance tests (k6); online payments and webhooks 
 | `packages/money/test/gst-balance-numbering.test.ts` | balances and status (FIN-030..033) > buckets ageing | Pass |
 | `packages/money/test/gst-balance-numbering.test.ts` | numbering (NUM-001..003) > computes Indian financial years | Pass |
 | `packages/money/test/gst-balance-numbering.test.ts` | numbering (NUM-001..003) > formats numbers within 16 characters of allowed characters | Pass |
-| `apps/web/tests/platform.spec.ts` | E2E-001 owner onboards, adds a GSTIN, invites a rep; the rep sees a restricted workspace | Pass |
-| `apps/web/tests/platform.spec.ts` | E2E-002 signed-out users are sent to login, and bad credentials show one generic error | Pass |
-
-## Phase 2: CRM
-
-| File | Test | Result |
-|---|---|---|
+| `packages/country-packs/test/packs.test.ts` | country list and packs (PACK-001..004) > PACK-001 lists every ISO 3166-1 country once | Pass |
+| `packages/country-packs/test/packs.test.ts` | country list and packs (PACK-001..004) > PACK-002 dedicated packs are internally consistent | Pass |
+| `packages/country-packs/test/packs.test.ts` | country list and packs (PACK-001..004) > PACK-003 country defaults match the market | Pass |
+| `packages/country-packs/test/packs.test.ts` | country list and packs (PACK-001..004) > PACK-004 generic pack for other countries assumes no rates | Pass |
+| `packages/country-packs/test/packs.test.ts` | tax ID validation (TAXID-001..006) > TAXID-001 GSTIN with derived state and PAN | Pass |
+| `packages/country-packs/test/packs.test.ts` | tax ID validation (TAXID-001..006) > TAXID-002 UK VAT numbers: old and new check-digit series, branch and government formats | Pass |
+| `packages/country-packs/test/packs.test.ts` | tax ID validation (TAXID-001..006) > TAXID-003 UAE TRN and Saudi VAT numbers | Pass |
+| `packages/country-packs/test/packs.test.ts` | tax ID validation (TAXID-001..006) > TAXID-004 US EIN and EU VAT formats | Pass |
+| `packages/country-packs/test/packs.test.ts` | tax ID validation (TAXID-001..006) > TAXID-005 PAN and free-form IDs | Pass |
+| `packages/country-packs/test/packs.test.ts` | addresses and phones (ADDR-001..003, PHONE-001) > ADDR-001 India needs a GST state and a 6-digit PIN | Pass |
+| `packages/country-packs/test/packs.test.ts` | addresses and phones (ADDR-001..003, PHONE-001) > ADDR-002 UAE has emirates and no postcode; UK needs a postcode and no region | Pass |
+| `packages/country-packs/test/packs.test.ts` | addresses and phones (ADDR-001..003, PHONE-001) > ADDR-003 US needs a state and ZIP; other countries are permissive | Pass |
+| `packages/country-packs/test/packs.test.ts` | addresses and phones (ADDR-001..003, PHONE-001) > PHONE-001 normalizes to E.164 with the default country, rejects invalid numbers | Pass |
+| `packages/country-packs/test/packs.test.ts` | locale formatting (FMT-001..002) > FMT-001 money follows locale and currency precision without floats | Pass |
+| `packages/country-packs/test/packs.test.ts` | locale formatting (FMT-001..002) > FMT-002 dates follow locale; today is computed in the org timezone | Pass |
+| `database/tests/billing-schema.test.ts` | billing schema (0004) > DB-BIL-001 forces row level security on every billing table and seeds settings for existing organizations | Pass |
+| `database/tests/billing-schema.test.ts` | billing schema (0004) > DB-BIL-002 keeps invoice amounts consistent: balance formula, numbers only when issued, unique numbers | Pass |
+| `database/tests/billing-schema.test.ts` | billing schema (0004) > DB-BIL-003 issued invoices cannot be edited, reopened or deleted, even by direct SQL | Pass |
+| `database/tests/billing-schema.test.ts` | billing schema (0004) > DB-BIL-004 ledger rows are append-only and cannot point at another tenant's invoice | Pass |
+| `database/tests/billing-schema.test.ts` | billing schema (0004) > DB-BIL-005 the share-link lookup ignores revoked links and exposes nothing else without a tenant | Pass |
+| `database/tests/crm-schema.test.ts` | CRM schema (DB-CRM) > DB-CRM-001 every CRM table is tenant-isolated by row-level security | Pass |
+| `database/tests/crm-schema.test.ts` | CRM schema (DB-CRM) > DB-CRM-002 composite keys stop cross-tenant links and a deal's stage must belong to its pipeline | Pass |
+| `database/tests/crm-schema.test.ts` | CRM schema (DB-CRM) > DB-CRM-003 enforces deal, lead, stage and activity invariants | Pass |
+| `database/tests/crm-schema.test.ts` | CRM schema (DB-CRM) > DB-CRM-004 contact emails are unique per organization, case-insensitively, among active contacts | Pass |
+| `database/tests/global-schema.test.ts` | global foundation schema (0005) > DB-GLB-001 carries India organizations, customers, invoices and lines into the new model unchanged | Pass |
+| `database/tests/global-schema.test.ts` | global foundation schema (0005) > DB-GLB-002 stored amounts keep the currency's precision and never gain decimals silently | Pass |
+| `database/tests/global-schema.test.ts` | global foundation schema (0005) > DB-GLB-003 tax treatments must belong to the document's regime; India GST is for Indian organizations | Pass |
+| `database/tests/global-schema.test.ts` | global foundation schema (0005) > DB-GLB-004 the reverse migration refuses once non-India data exists | Pass |
+| `database/tests/rls.test.ts` | tenant isolation via row-level security (DB-RLS-001..006) > sees no tenant rows when no tenant is set | Pass |
+| `database/tests/rls.test.ts` | tenant isolation via row-level security (DB-RLS-001..006) > sees only its own tenant's rows | Pass |
+| `database/tests/rls.test.ts` | tenant isolation via row-level security (DB-RLS-001..006) > cannot insert rows for another tenant | Pass |
+| `database/tests/rls.test.ts` | tenant isolation via row-level security (DB-RLS-001..006) > cannot update or delete another tenant's rows (zero rows affected) | Pass |
+| `database/tests/rls.test.ts` | tenant isolation via row-level security (DB-RLS-001..006) > composite foreign keys stop cross-tenant references even for the owner role | Pass |
+| `database/tests/rls.test.ts` | tenant isolation via row-level security (DB-RLS-001..006) > membership lookup function returns only the given user's organizations | Pass |
+| `database/tests/rls.test.ts` | audit log is append-only (DB-AUD-001) > the app role cannot update or delete audit rows | Pass |
+| `database/tests/rls.test.ts` | audit log is append-only (DB-AUD-001) > even the owner role is blocked by the trigger | Pass |
+| `database/tests/rls.test.ts` | constraints (DB-CON-001) > rejects a GSTIN whose state code differs from the registration state | Pass |
+| `database/tests/rls.test.ts` | migrations (DB-MIG-001) > round-trips every migration down and back up on a fresh database | Pass |
+| `database/tests/rls.test.ts` | project boundary (DB-BND-001) > refuses to reset a database that does not belong to VEYRA Sales | Pass |
+| `database/tests/sales-schema.test.ts` | sales schema (0003) > DB-SAL-001 forces row level security on every sales table | Pass |
+| `database/tests/sales-schema.test.ts` | sales schema (0003) > DB-SAL-002 seeds sales settings and the GST categories for organizations that existed before 0003 | Pass |
+| `database/tests/sales-schema.test.ts` | sales schema (0003) > DB-SAL-003 rejects overlapping effective-dated rates for one tax category | Pass |
+| `database/tests/sales-schema.test.ts` | sales schema (0003) > DB-SAL-004 keeps products tenant-scoped and refuses another tenant's tax category | Pass |
+| `database/tests/sales-schema.test.ts` | sales schema (0003) > DB-SAL-005 requires exactly one parent per document line and a reason for rejection | Pass |
+| `database/tests/sales-schema.test.ts` | sales schema (0003) > DB-SAL-006 resolves a share token to its tenant only through the definer function | Pass |
+| `apps/api/test/billing.test.ts` | invoices (BIL-INV) > BIL-INV-001 scenario 3: accepted quotation -> sales order -> invoice with the same values, customer details, taxes and references | Pass |
+| `apps/api/test/billing.test.ts` | invoices (BIL-INV) > BIL-INV-002 numbering: per financial year, configurable prefix and start, never for drafts, dates in number order | Pass |
+| `apps/api/test/billing.test.ts` | invoices (BIL-INV) > BIL-INV-003 void only while unpaid; a replacement links back; payments block voiding | Pass |
+| `apps/api/test/billing.test.ts` | payments (BIL-PAY) > BIL-PAY-001 scenario 4: partial payment, outstanding balance, remaining payment, paid | Pass |
+| `apps/api/test/billing.test.ts` | payments (BIL-PAY) > BIL-PAY-002 overpayment stays as customer credit; it can be allocated later or refunded; reversal reopens invoices | Pass |
+| `apps/api/test/billing.test.ts` | payments (BIL-PAY) > BIL-PAY-003 the Idempotency-Key replays the first response and refuses a different request | Pass |
+| `apps/api/test/billing.test.ts` | overdue and reminders (BIL-OVD) > BIL-OVD-001 scenario 5: past the due date the invoice is overdue, keeps its balance, and a reminder is triggered once | Pass |
+| `apps/api/test/billing.test.ts` | credit notes (BIL-CN) > BIL-CN-001 scenario 6: partial credit note, applied credit, outstanding balance and history | Pass |
+| `apps/api/test/billing.test.ts` | credit notes (BIL-CN) > BIL-CN-002 remaining credit can be applied to another invoice or refunded; applied notes cannot be voided | Pass |
+| `apps/api/test/billing.test.ts` | receivables (BIL-REC) > BIL-REC-001 ageing buckets, unapplied credits and a statement whose closing balance matches the open items | Pass |
+| `apps/api/test/billing.test.ts` | concurrency (BIL-CON) — scenario 10 > BIL-CON-001 parallel issues get distinct, consecutive numbers; parallel payments never over-settle | Pass |
+| `apps/api/test/billing.test.ts` | access and customer links (BIL-SEC) > BIL-SEC-001 reps see only their invoices; billing roles are enforced; other organizations see nothing | Pass |
+| `apps/api/test/billing.test.ts` | access and customer links (BIL-SEC) > BIL-SEC-002 scenario 9 (invoice link): the customer sees only that invoice; revoked and unknown links fail | Pass |
+| `apps/api/test/billing.test.ts` | email delivery (BIL-EMAIL) > BIL-EMAIL-001 queued quotation and invoice emails are delivered over SMTP; failures are retried with backoff | Pass |
 | `apps/api/test/crm.test.ts` | pipelines (CRM-PIPE) > CRM-PIPE-001 seeds the default 'New Business' pipeline when an organization is created | Pass |
 | `apps/api/test/crm.test.ts` | pipelines (CRM-PIPE) > CRM-PIPE-002 validates pipeline structure and restricts configuration to pipeline:manage | Pass |
 | `apps/api/test/crm.test.ts` | pipelines (CRM-PIPE) > CRM-PIPE-003 refuses to archive a stage that still holds deals | Pass |
@@ -100,20 +144,37 @@ Not yet covered (planned): performance tests (k6); online payments and webhooks 
 | `apps/api/test/crm.test.ts` | CSV import and export (CRM-CSV) > CRM-CSV-001 exports visible records and neutralises spreadsheet formulas | Pass |
 | `apps/api/test/crm.test.ts` | CSV import and export (CRM-CSV) > CRM-CSV-002 imports leads with a dry run, row errors and duplicate detection | Pass |
 | `apps/api/test/crm.test.ts` | CSV import and export (CRM-CSV) > CRM-CSV-003 CSV helpers round-trip quotes, commas, newlines and prefix risky cells | Pass |
-| `database/tests/crm-schema.test.ts` | CRM schema (DB-CRM) > DB-CRM-001 every CRM table is tenant-isolated by row-level security | Pass |
-| `database/tests/crm-schema.test.ts` | CRM schema (DB-CRM) > DB-CRM-002 composite keys stop cross-tenant links and a deal's stage must belong to its pipeline | Pass |
-| `database/tests/crm-schema.test.ts` | CRM schema (DB-CRM) > DB-CRM-003 enforces deal, lead, stage and activity invariants | Pass |
-| `database/tests/crm-schema.test.ts` | CRM schema (DB-CRM) > DB-CRM-004 contact emails are unique per organization, case-insensitively, among active contacts | Pass |
-| `database/tests/rls.test.ts` | migrations (DB-MIG-001) > round-trips every migration down and back up on a fresh database | Pass |
-| `apps/web/tests/crm.spec.ts` | E2E-003 scenario 1 in the browser: a lead becomes a customer with a deal that is won | Pass |
-| `apps/web/tests/crm.spec.ts` | E2E-004 deals board: move a deal between stages and record why it was lost | Pass |
-
-## Phase 3: Sales enablement
-
-The migration round trip `DB-MIG-001` now walks 0003 → 0002 → 0001 → empty and back up.
-
-| File | Test | Result |
-|---|---|---|
+| `apps/api/test/global.test.ts` | UAE VAT (GLB-AE) > GLB-AE-001 VAT 5% invoice in AED with TRNs; a USD invoice needs the AED rate; numbers by calendar year | Pass |
+| `apps/api/test/global.test.ts` | UK VAT (GLB-GB) > GLB-GB-001 standard and reduced rates, reverse charge to an EU business, EUR needs the GBP rate | Pass |
+| `apps/api/test/global.test.ts` | US sales tax (GLB-US) > GLB-US-001 jurisdiction rate by component, exempt customers and non-taxable items | Pass |
+| `apps/api/test/global.test.ts` | currencies and precision (GLB-CUR) > GLB-CUR-001 a yen invoice has no decimals; payments must match the invoice currency and precision | Pass |
+| `apps/api/test/global.test.ts` | currencies and precision (GLB-CUR) > GLB-CUR-002 Kuwaiti dinars keep three decimals; org currency is fixed once documents exist | Pass |
+| `apps/api/test/global.test.ts` | currencies and precision (GLB-CUR) > GLB-NUM-001 number patterns are checked against the country's length limit | Pass |
+| `apps/api/test/platform.test.ts` | authentication (AUTH) > AUTH-001 signs up, sets session + CSRF cookies and returns /me | Pass |
+| `apps/api/test/platform.test.ts` | authentication (AUTH) > AUTH-002 rejects a duplicate email (case-insensitive) | Pass |
+| `apps/api/test/platform.test.ts` | authentication (AUTH) > AUTH-003 validates input with field-level errors | Pass |
+| `apps/api/test/platform.test.ts` | authentication (AUTH) > AUTH-004 logs in only with the right password and does not reveal which part was wrong | Pass |
+| `apps/api/test/platform.test.ts` | authentication (AUTH) > AUTH-005 logout revokes the session server-side | Pass |
+| `apps/api/test/platform.test.ts` | authentication (AUTH) > AUTH-006 sessions expire | Pass |
+| `apps/api/test/platform.test.ts` | authentication (AUTH) > AUTH-007 rejects state-changing requests without the CSRF token | Pass |
+| `apps/api/test/platform.test.ts` | authentication (AUTH) > AUTH-008 rate-limits login attempts | Pass |
+| `apps/api/test/platform.test.ts` | organizations and roles (ORG) > ORG-001 onboarding creates the org, seeds 7 system roles and makes the creator owner | Pass |
+| `apps/api/test/platform.test.ts` | organizations and roles (ORG) > ORG-002 rejects a taken slug | Pass |
+| `apps/api/test/platform.test.ts` | organizations and roles (ORG) > ORG-003 updates the profile with validation and audits the change | Pass |
+| `apps/api/test/platform.test.ts` | organizations and roles (ORG) > ORG-004 custom roles can be created; system roles cannot be edited | Pass |
+| `apps/api/test/platform.test.ts` | organizations and roles (ORG) > ORG-005 validates GSTINs and makes the first registration the default | Pass |
+| `apps/api/test/platform.test.ts` | organizations and roles (ORG) > ORG-006 fills settings from the country pack: UAE, UK, US and a generic country | Pass |
+| `apps/api/test/platform.test.ts` | organizations and roles (ORG) > ORG-007 country, currency and tax regime are fixed once documents exist | Pass |
+| `apps/api/test/platform.test.ts` | members, invitations and permissions (MEM / AUTHZ) > MEM-001 invitation accept creates an account and membership; tokens are single-use | Pass |
+| `apps/api/test/platform.test.ts` | members, invitations and permissions (MEM / AUTHZ) > MEM-002 expired invitations cannot be accepted | Pass |
+| `apps/api/test/platform.test.ts` | members, invitations and permissions (MEM / AUTHZ) > AUTHZ-001 a sales rep cannot administer the organization | Pass |
+| `apps/api/test/platform.test.ts` | members, invitations and permissions (MEM / AUTHZ) > AUTHZ-002 owner access is protected: admins cannot change owners, the last owner stays | Pass |
+| `apps/api/test/platform.test.ts` | members, invitations and permissions (MEM / AUTHZ) > AUTHZ-003 role changes take effect on the next request | Pass |
+| `apps/api/test/platform.test.ts` | tenant isolation through the API (TEN) > TEN-001 a user of org B cannot see or touch org A through ids, sessions or payloads | Pass |
+| `apps/api/test/platform.test.ts` | tenant isolation through the API (TEN) > TEN-002 a member of two orgs sees each org's data only while it is active | Pass |
+| `apps/api/test/platform.test.ts` | audit and API conventions (AUD / API) > AUD-001 records onboarding and membership events with pagination | Pass |
+| `apps/api/test/platform.test.ts` | audit and API conventions (AUD / API) > API-001 uses the standard error envelope for unknown routes and unauthenticated calls | Pass |
+| `apps/api/test/platform.test.ts` | audit and API conventions (AUD / API) > API-002 publishes an OpenAPI document and health checks | Pass |
 | `apps/api/test/sales.test.ts` | catalogue (SAL-CAT) > SAL-CAT-001 seeds GST categories effective 22 Sep 2025 for every new organization | Pass |
 | `apps/api/test/sales.test.ts` | catalogue (SAL-CAT) > SAL-CAT-002 validates products, keeps SKUs unique and hides cost price without product:read_cost | Pass |
 | `apps/api/test/sales.test.ts` | catalogue (SAL-CAT) > SAL-CAT-003 applies the tax rate in force on the document date when a rate changes | Pass |
@@ -128,41 +189,12 @@ The migration round trip `DB-MIG-001` now walks 0003 → 0002 → 0001 → empty
 | `apps/api/test/sales.test.ts` | sales orders (SAL-SO) > SAL-SO-001 scenario 3: accepted quotation -> sales order with the accepted amounts, statuses and history | Pass |
 | `apps/api/test/sales.test.ts` | sales orders (SAL-SO) > SAL-SO-002 a cancelled order frees the quotation; sales orders respect settings and scope | Pass |
 | `apps/api/test/sales.test.ts` | sales reports (SAL-RPT) > SAL-RPT-001 summarises the quotation funnel, win rate, orders and top products | Pass |
-| `database/tests/sales-schema.test.ts` | sales schema (0003) > DB-SAL-001 forces row level security on every sales table | Pass |
-| `database/tests/sales-schema.test.ts` | sales schema (0003) > DB-SAL-002 seeds sales settings and the GST categories for organizations that existed before 0003 | Pass |
-| `database/tests/sales-schema.test.ts` | sales schema (0003) > DB-SAL-003 rejects overlapping effective-dated rates for one tax category | Pass |
-| `database/tests/sales-schema.test.ts` | sales schema (0003) > DB-SAL-004 keeps products tenant-scoped and refuses another tenant's tax category | Pass |
-| `database/tests/sales-schema.test.ts` | sales schema (0003) > DB-SAL-005 requires exactly one parent per document line and a reason for rejection | Pass |
-| `database/tests/sales-schema.test.ts` | sales schema (0003) > DB-SAL-006 resolves a share token to its tenant only through the definer function | Pass |
-| `apps/web/tests/sales.spec.ts` | E2E-005 scenario 2 in the browser: deal -> products -> quotation -> send -> customer accepts -> sales order | Pass |
-
-## Phase 4: Billing
-
-The migration round trip `DB-MIG-001` now walks 0004 → 0003 → 0002 → 0001 → empty and back up. Changed in this phase: CRM-360-001 now asserts that the CRM overview carries no billing block (billing figures come from `GET /companies/{id}/billing-summary`); E2E-003 checks the Customer 360 outstanding figure from billing instead of the old placeholder text. One flaky step found while writing E2E-006 (reading the invoice number before the page had reloaded) was fixed by waiting for the heading, not by weakening the assertion.
-
-| File | Test | Result |
-|---|---|---|
-| `apps/api/test/billing.test.ts` | invoices (BIL-INV) > BIL-INV-001 scenario 3: accepted quotation -> sales order -> invoice with the same values, customer details, taxes and references | Pass |
-| `apps/api/test/billing.test.ts` | invoices (BIL-INV) > BIL-INV-002 numbering: per financial year, configurable prefix and start, never for drafts, dates in number order | Pass |
-| `apps/api/test/billing.test.ts` | invoices (BIL-INV) > BIL-INV-003 void only while unpaid; a replacement links back; payments block voiding | Pass |
-| `apps/api/test/billing.test.ts` | payments (BIL-PAY) > BIL-PAY-001 scenario 4: partial payment, outstanding balance, remaining payment, paid | Pass |
-| `apps/api/test/billing.test.ts` | payments (BIL-PAY) > BIL-PAY-002 overpayment stays as customer credit; it can be allocated later or refunded; reversal reopens invoices | Pass |
-| `apps/api/test/billing.test.ts` | payments (BIL-PAY) > BIL-PAY-003 the Idempotency-Key replays the first response and refuses a different request | Pass |
-| `apps/api/test/billing.test.ts` | overdue and reminders (BIL-OVD) > BIL-OVD-001 scenario 5: past the due date the invoice is overdue, keeps its balance, and a reminder is triggered once | Pass |
-| `apps/api/test/billing.test.ts` | credit notes (BIL-CN) > BIL-CN-001 scenario 6: partial credit note, applied credit, outstanding balance and history | Pass |
-| `apps/api/test/billing.test.ts` | credit notes (BIL-CN) > BIL-CN-002 remaining credit can be applied to another invoice or refunded; applied notes cannot be voided | Pass |
-| `apps/api/test/billing.test.ts` | receivables (BIL-REC) > BIL-REC-001 ageing buckets, unapplied credits and a statement whose closing balance matches the open items | Pass |
-| `apps/api/test/billing.test.ts` | concurrency (BIL-CON) — scenario 10 > BIL-CON-001 parallel issues get distinct, consecutive numbers; parallel payments never over-settle | Pass |
-| `apps/api/test/billing.test.ts` | access and customer links (BIL-SEC) > BIL-SEC-001 reps see only their invoices; billing roles are enforced; other organizations see nothing | Pass |
-| `apps/api/test/billing.test.ts` | access and customer links (BIL-SEC) > BIL-SEC-002 scenario 9 (invoice link): the customer sees only that invoice; revoked and unknown links fail | Pass |
-| `apps/api/test/billing.test.ts` | email delivery (BIL-EMAIL) > BIL-EMAIL-001 queued quotation and invoice emails are delivered over SMTP; failures are retried with backoff | Pass |
-| `database/tests/billing-schema.test.ts` | billing schema (0004) > DB-BIL-001 forces row level security on every billing table and seeds settings for existing organizations | Pass |
-| `database/tests/billing-schema.test.ts` | billing schema (0004) > DB-BIL-002 keeps invoice amounts consistent: balance formula, numbers only when issued, unique numbers | Pass |
-| `database/tests/billing-schema.test.ts` | billing schema (0004) > DB-BIL-003 issued invoices cannot be edited, reopened or deleted, even by direct SQL | Pass |
-| `database/tests/billing-schema.test.ts` | billing schema (0004) > DB-BIL-004 ledger rows are append-only and cannot point at another tenant's invoice | Pass |
-| `database/tests/billing-schema.test.ts` | billing schema (0004) > DB-BIL-005 the share-link lookup ignores revoked links and exposes nothing else without a tenant | Pass |
-| `packages/money/test/credit.test.ts` | calculateCreditNote (FIN-040..043) > FIN-040 credits part of a line at the original rates | Pass |
-| `packages/money/test/credit.test.ts` | calculateCreditNote (FIN-040..043) > FIN-041 successive credit notes reverse exactly the tax of a tax-inclusive invoice | Pass |
-| `packages/money/test/credit.test.ts` | calculateCreditNote (FIN-040..043) > FIN-042 a full credit with round-off matches the rounded invoice total | Pass |
-| `packages/money/test/credit.test.ts` | calculateCreditNote (FIN-040..043) > FIN-043 refuses to credit more than is left on a line, zero amounts or sub-paise amounts | Pass |
 | `apps/web/tests/billing.spec.ts` | E2E-006 scenarios 3 to 6 in the browser: order -> invoice -> issue -> part payment -> credit note -> paid; overdue; customer link | Pass |
+| `apps/web/tests/crm.spec.ts` | E2E-003 scenario 1 in the browser: a lead becomes a customer with a deal that is won | Pass |
+| `apps/web/tests/crm.spec.ts` | E2E-004 deals board: move a deal between stages and record why it was lost | Pass |
+| `apps/web/tests/global.spec.ts` | E2E-GLB-001 UK seller: onboarding by country, VAT number, customer with a postcode, VAT invoice in pounds paid in full | Pass |
+| `apps/web/tests/global.spec.ts` | E2E-GLB-002 UAE seller: a US dollar invoice needs the AED rate; receivables stay in dollars | Pass |
+| `apps/web/tests/global.spec.ts` | E2E-GLB-003 US seller: jurisdiction sales tax rate set up in the UI and charged by component | Pass |
+| `apps/web/tests/platform.spec.ts` | E2E-001 owner onboards, adds a GSTIN, invites a rep; the rep sees a restricted workspace | Pass |
+| `apps/web/tests/platform.spec.ts` | E2E-002 signed-out users are sent to login, and bad credentials show one generic error | Pass |
+| `apps/web/tests/sales.spec.ts` | E2E-005 scenario 2 in the browser: deal -> products -> quotation -> send -> customer accepts -> sales order | Pass |

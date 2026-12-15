@@ -15,6 +15,7 @@ export interface PriceListInput {
   name: string;
   description?: string | null;
   currency?: string;
+  prices_include_tax?: boolean;
 }
 
 export interface PriceListItemInput {
@@ -23,17 +24,30 @@ export interface PriceListItemInput {
 }
 
 /** Unit price for a product for a given company: the company's price list, else the selling price. */
+/**
+ * The customer's price for a product in a document currency: the customer's price list when it is
+ * in that currency, otherwise the product's selling price when the product is priced in that
+ * currency. Prices are never converted between currencies; null means the user enters the price.
+ */
 export async function priceFor(
   tx: Tx,
   companyId: string | null,
   productId: string,
-): Promise<{ unit_price: string; source: "price_list" | "selling_price"; price_list_id: string | null }> {
+  currency?: string,
+): Promise<{
+  unit_price: string;
+  source: "price_list" | "selling_price";
+  price_list_id: string | null;
+} | null> {
   const { rows } = await tx.query<{
     selling_price: string;
+    product_currency: string;
     list_price: string | null;
+    list_currency: string | null;
     price_list_id: string | null;
   }>(
-    `SELECT p.selling_price::text AS selling_price, pli.unit_price::text AS list_price, pl.id AS price_list_id
+    `SELECT p.selling_price::text AS selling_price, p.currency AS product_currency, pli.unit_price::text AS list_price,
+            pl.currency AS list_currency, pl.id AS price_list_id
        FROM products p
        LEFT JOIN companies c ON c.id = $1
        LEFT JOIN price_lists pl ON pl.id = c.price_list_id AND pl.archived_at IS NULL
@@ -43,9 +57,11 @@ export async function priceFor(
   );
   const row = rows[0];
   if (!row) throw notFound("Product");
-  return row.list_price !== null
-    ? { unit_price: row.list_price, source: "price_list", price_list_id: row.price_list_id }
-    : { unit_price: row.selling_price, source: "selling_price", price_list_id: null };
+  if (row.list_price !== null && (!currency || row.list_currency === currency))
+    return { unit_price: row.list_price, source: "price_list", price_list_id: row.price_list_id };
+  if (!currency || row.product_currency === currency)
+    return { unit_price: row.selling_price, source: "selling_price", price_list_id: null };
+  return null;
 }
 
 export class PriceListService {
@@ -55,7 +71,7 @@ export class PriceListService {
     return withTenant(this.db, ctx.orgId, async (tx) => {
       (await loadGrants(tx, ctx.memberId)).require("product:read");
       const { rows } = await tx.query(
-        `SELECT pl.id, pl.name, pl.description, pl.currency, pl.archived_at, pl.created_at,
+        `SELECT pl.id, pl.name, pl.description, pl.currency, pl.prices_include_tax, pl.archived_at, pl.created_at,
                 (SELECT count(*)::int FROM price_list_items i WHERE i.price_list_id = pl.id) AS item_count,
                 (SELECT count(*)::int FROM companies c WHERE c.price_list_id = pl.id) AS company_count
            FROM price_lists pl ORDER BY pl.archived_at NULLS FIRST, pl.name`,
@@ -68,7 +84,7 @@ export class PriceListService {
     return withTenant(this.db, ctx.orgId, async (tx) => {
       (await loadGrants(tx, ctx.memberId)).require("product:read");
       const { rows } = await tx.query(
-        "SELECT id, name, description, currency, archived_at, created_at, updated_at FROM price_lists WHERE id = $1",
+        "SELECT id, name, description, currency, prices_include_tax, archived_at, created_at, updated_at FROM price_lists WHERE id = $1",
         [id],
       );
       if (!rows[0]) throw notFound("Price list");
@@ -93,8 +109,16 @@ export class PriceListService {
       const id = newId();
       try {
         await tx.query(
-          "INSERT INTO price_lists (id, organization_id, name, description, currency) VALUES ($1, $2, $3, $4, $5)",
-          [id, ctx.orgId, input.name, input.description ?? null, input.currency ?? "INR"],
+          `INSERT INTO price_lists (id, organization_id, name, description, currency, prices_include_tax)
+           VALUES ($1, $2, $3, $4, coalesce($5, (SELECT default_currency FROM organizations WHERE id = $2)), $6)`,
+          [
+            id,
+            ctx.orgId,
+            input.name,
+            input.description ?? null,
+            input.currency ?? null,
+            input.prices_include_tax ?? false,
+          ],
         );
       } catch (err) {
         if (isUniqueViolation(err))
@@ -193,10 +217,10 @@ export class PriceListService {
   }
 
   /** What a company would pay for a product today (used by the quotation builder). */
-  async quote(ctx: RequestContext, companyId: string | null, productId: string) {
+  async quote(ctx: RequestContext, companyId: string | null, productId: string, currency?: string) {
     return withTenant(this.db, ctx.orgId, async (tx) => {
       (await loadGrants(tx, ctx.memberId)).require("product:read");
-      return priceFor(tx, companyId, productId);
+      return priceFor(tx, companyId, productId, currency);
     });
   }
 }

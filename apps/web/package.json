@@ -13,6 +13,8 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@veyra-sales/country-packs": "workspace:*",
+    "@veyra-sales/money": "workspace:*",
     "lucide-react": "^1.91.0",
     "next": "16.5.1",
     "react": "19.3.1",

@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { ApiError, apiPost } from "@/lib/api";
 import { DEAL_STATUS, type Deal, type Pipeline, type Stage } from "@/lib/crm";
-import { formatDate, formatMoney, formatMoneyShort } from "@/lib/format";
+import { formatDate, formatMoney, formatMoneyList } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { qs, useDebounced, usePaged } from "@/lib/use-paged";
 import { useResource } from "@/lib/use-resource";
@@ -30,8 +30,8 @@ import { DealDialog } from "@/components/crm/forms";
 
 interface BoardStage extends Stage {
   deal_count: number;
-  total_value: string;
-  weighted_value: string;
+  /** Per currency; amounts in different currencies are never added. */
+  totals: { currency: string; value: string; weighted_value: string }[];
   deals: Deal[];
 }
 interface Board {
@@ -194,9 +194,14 @@ function BoardView({ pipeline, owner }: { pipeline: Pipeline; owner: string }) {
                 <span>{st.name}</span>
                 <span className="muted">{st.deal_count}</span>
               </h3>
-              <p title={`Total ${formatMoney(st.total_value)}, weighted at ${st.probability}%`}>
-                {formatMoneyShort(st.total_value)}
-                {st.kind === "open" ? ` · weighted ${formatMoneyShort(st.weighted_value)}` : ""}
+              <p title={`Total ${formatMoneyList(st.totals)}, weighted at ${st.probability}%`}>
+                {st.totals.length ? formatMoneyList(st.totals, true) : "—"}
+                {st.kind === "open" && st.totals.length
+                  ? ` · weighted ${formatMoneyList(
+                      st.totals.map((t) => ({ currency: t.currency, value: t.weighted_value })),
+                      true,
+                    )}`
+                  : ""}
               </p>
             </header>
             <div className={s.cards}>

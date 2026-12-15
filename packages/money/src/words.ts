@@ -25,14 +25,16 @@ const ONES = [
 ];
 const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
 
-function belowThousand(n: number): string {
+function belowThousand(n: number, hyphen = true): string {
   const parts: string[] = [];
   if (n >= 100) {
     parts.push(`${ONES[Math.floor(n / 100)]} Hundred`);
     n %= 100;
   }
   if (n >= 20) {
-    parts.push(n % 10 ? `${TENS[Math.floor(n / 10)]}-${ONES[n % 10]}` : TENS[Math.floor(n / 10)]!);
+    parts.push(
+      n % 10 ? `${TENS[Math.floor(n / 10)]}${hyphen ? "-" : " "}${ONES[n % 10]}` : TENS[Math.floor(n / 10)]!,
+    );
   } else if (n > 0) {
     parts.push(ONES[n]!);
   }
@@ -55,7 +57,7 @@ function international(n: bigint): string {
   return parts.join(" ");
 }
 
-/** Indian grouping: thousand, lakh, crore (crores repeat for larger values). */
+/** Indian grouping: thousand, lakh, crore (crores repeat for larger values); no hyphens, as on Indian invoices. */
 function indian(n: bigint): string {
   if (n === 0n) return "Zero";
   const parts: string[] = [];
@@ -64,16 +66,17 @@ function indian(n: bigint): string {
   if (crore > 0n) parts.push(`${indian(crore)} Crore`);
   const lakh = Math.floor(rest / 100000);
   rest %= 100000;
-  if (lakh) parts.push(`${belowThousand(lakh)} Lakh`);
+  if (lakh) parts.push(`${belowThousand(lakh, false)} Lakh`);
   const thousand = Math.floor(rest / 1000);
   rest %= 1000;
-  if (thousand) parts.push(`${belowThousand(thousand)} Thousand`);
-  if (rest) parts.push(belowThousand(rest));
+  if (thousand) parts.push(`${belowThousand(thousand, false)} Thousand`);
+  if (rest) parts.push(belowThousand(rest, false));
   return parts.join(" ");
 }
 
 /**
- * Amount in words in English, e.g. "Dirhams One Thousand Two Hundred and Fils Fifty Only".
+ * Amount in words in English, e.g. "Dirhams One Thousand Two Hundred and Fifty Fils Only".
+ * India: "Rupees Twelve Lakh Fifty Thousand and Five Paise Only" (the wording used since Phase 3).
  * `system` "indian" uses lakh and crore (India pack); "international" uses million and billion.
  */
 export function amountInWords(
@@ -89,6 +92,6 @@ export function amountInWords(
   const say = system === "indian" ? indian : international;
   let text = `${currency.major} ${say(BigInt(whole!))}`;
   const minor = fraction ? BigInt(fraction) : 0n;
-  if (minor > 0n && currency.minor) text += ` and ${currency.minor} ${say(minor)}`;
+  if (minor > 0n && currency.minor) text += ` and ${say(minor)} ${currency.minor}`;
   return `${text} Only`;
 }

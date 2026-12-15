@@ -1,24 +1,29 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { todayIso, type Statement } from "@/lib/billing";
+import { isZero, todayIso, type Statement } from "@/lib/billing";
 import { formatDate, formatMoney } from "@/lib/format";
 import { useResource } from "@/lib/use-resource";
-import { Alert, ButtonLink, Field, Input, Loading, PageHeader, Table } from "@/components/ui";
+import { Alert, ButtonLink, Field, Input, Loading, PageHeader, Select, Table } from "@/components/ui";
 import { crmStyles as s } from "@/components/crm/common";
 import { numCell } from "@/components/billing/billing";
 
-/** Customer statement of account for a period: opening balance, every transaction, closing balance. */
+/**
+ * Customer statement of account for a period: opening balance, every transaction, closing balance.
+ * A statement is in one currency; a customer billed in several currencies has one statement each.
+ */
 export default function StatementPage() {
   const { id } = useParams<{ id: string }>();
   const today = todayIso();
   const [from, setFrom] = useState(`${today.slice(0, 8)}01`);
   const [to, setTo] = useState(today);
-  const st = useResource<Statement>(`/companies/${id}/statement?from=${from}&to=${to}`);
+  const params = useSearchParams();
+  const [currency, setCurrency] = useState(params.get("currency") ?? "");
+  const q = `from=${from}&to=${to}${currency ? `&currency=${currency}` : ""}`;
+  const st = useResource<Statement>(`/companies/${id}/statement?${q}`);
   const d = st.data;
-  const q = `from=${from}&to=${to}`;
   return (
     <>
       <div className={s.crumbs}>
@@ -45,6 +50,15 @@ export default function StatementPage() {
           <Field label="To" htmlFor="st-to">
             <Input id="st-to" type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
           </Field>
+          {d && d.currencies.length > 1 ? (
+            <Field label="Currency" htmlFor="st-currency">
+              <Select id="st-currency" value={d.currency} onChange={(e) => setCurrency(e.target.value)}>
+                {d.currencies.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </Select>
+            </Field>
+          ) : null}
         </div>
       </div>
       {st.error ? <Alert>{st.error.message}</Alert> : null}
@@ -55,19 +69,19 @@ export default function StatementPage() {
           <dl className={s.stats}>
             <div className={s.stat}>
               <dt>Opening balance</dt>
-              <dd>{formatMoney(d.opening_balance)}</dd>
+              <dd>{formatMoney(d.opening_balance, d.currency)}</dd>
             </div>
             <div className={s.stat}>
               <dt>Invoiced</dt>
-              <dd>{formatMoney(d.total_debits)}</dd>
+              <dd>{formatMoney(d.total_debits, d.currency)}</dd>
             </div>
             <div className={s.stat}>
               <dt>Received and credited</dt>
-              <dd>{formatMoney(d.total_credits)}</dd>
+              <dd>{formatMoney(d.total_credits, d.currency)}</dd>
             </div>
             <div className={s.stat}>
               <dt>Closing balance</dt>
-              <dd data-testid="closing-balance">{formatMoney(d.closing_balance)}</dd>
+              <dd data-testid="closing-balance">{formatMoney(d.closing_balance, d.currency)}</dd>
             </div>
           </dl>
           <Table
@@ -89,16 +103,16 @@ export default function StatementPage() {
               <td>Opening balance</td>
               <td />
               <td />
-              <td style={numCell}>{formatMoney(d.opening_balance)}</td>
+              <td style={numCell}>{formatMoney(d.opening_balance, d.currency)}</td>
             </tr>
             {d.entries.map((e, i) => (
               <tr key={`${e.reference}-${i}`}>
                 <td>{formatDate(e.date)}</td>
                 <td>{e.reference}</td>
                 <td>{e.description}</td>
-                <td style={numCell}>{e.debit === "0.00" ? "" : formatMoney(e.debit)}</td>
-                <td style={numCell}>{e.credit === "0.00" ? "" : formatMoney(e.credit)}</td>
-                <td style={numCell}>{formatMoney(e.balance)}</td>
+                <td style={numCell}>{isZero(e.debit) ? "" : formatMoney(e.debit, d.currency)}</td>
+                <td style={numCell}>{isZero(e.credit) ? "" : formatMoney(e.credit, d.currency)}</td>
+                <td style={numCell}>{formatMoney(e.balance, d.currency)}</td>
               </tr>
             ))}
             <tr>
@@ -107,14 +121,14 @@ export default function StatementPage() {
               <td>
                 <strong>Closing balance</strong>
               </td>
-              <td style={numCell}>{formatMoney(d.total_debits)}</td>
-              <td style={numCell}>{formatMoney(d.total_credits)}</td>
-              <td style={{ ...numCell, fontWeight: 600 }}>{formatMoney(d.closing_balance)}</td>
+              <td style={numCell}>{formatMoney(d.total_debits, d.currency)}</td>
+              <td style={numCell}>{formatMoney(d.total_credits, d.currency)}</td>
+              <td style={{ ...numCell, fontWeight: 600 }}>{formatMoney(d.closing_balance, d.currency)}</td>
             </tr>
           </Table>
           <p className="muted" style={{ fontSize: 13 }}>
-            Closing balance = unpaid invoices ({formatMoney(d.outstanding_invoices)}) less unused customer
-            credit ({formatMoney(d.unapplied_credits)}).
+            Closing balance = unpaid invoices ({formatMoney(d.outstanding_invoices, d.currency)}) less unused
+            customer credit ({formatMoney(d.unapplied_credits, d.currency)}).
           </p>
         </>
       )}

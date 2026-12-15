@@ -585,7 +585,7 @@ export default function InvoicePage() {
         invoiceId={d.id}
         onDone={(p) => {
           setModal(null);
-          setNotice(`Payment ${p.number} of ${formatMoney(p.amount)} recorded.`);
+          setNotice(`Payment ${p.number} of ${formatMoney(p.amount, p.currency)} recorded.`);
           void refresh();
         }}
       />

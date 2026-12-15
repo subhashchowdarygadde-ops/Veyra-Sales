@@ -1,4 +1,4 @@
-import { GST_STATES } from "@veyra-sales/money";
+import { isCountryCode } from "@veyra-sales/country-packs";
 import { diff, writeAudit } from "../../../shared/audit.js";
 import type { Clock } from "../../../shared/clock.js";
 import type { RequestContext } from "../../../shared/context.js";
@@ -18,8 +18,11 @@ import {
   likePattern,
   nextNumber,
   ownerFilter,
+  orgCountry,
   ownersFor,
+  phoneOrThrow,
   possibleDuplicate,
+  regionOrThrow,
   setClause,
   setTags,
   tagFilter,
@@ -49,7 +52,7 @@ export interface LeadInput {
   industry?: string | null;
   company_size?: string | null;
   country?: string;
-  state_code?: string | null;
+  region_code?: string | null;
   city?: string | null;
   description?: string | null;
   score?: number;
@@ -61,7 +64,7 @@ export interface LeadInput {
 }
 
 export const LEAD_COLUMNS = `l.id, l.number, l.first_name, l.last_name, l.company_name, l.email, l.phone, l.alternate_phone,
-  l.job_title, l.website, l.source, l.status, l.industry, l.company_size, l.country, l.state_code, l.city, l.description,
+  l.job_title, l.website, l.source, l.status, l.industry, l.company_size, l.country, l.region_code, l.city, l.description,
   l.score, l.lost_reason, l.last_contacted_at, l.next_follow_up_at, l.owner_member_id, l.converted_at,
   l.converted_company_id, l.converted_contact_id, l.converted_deal_id, l.archived_at, l.created_at, l.updated_at`;
 
@@ -123,11 +126,27 @@ async function findLeadDuplicates(
   return out;
 }
 
-function validateLeadFields(input: Partial<LeadInput>) {
-  if (input.state_code && !GST_STATES[input.state_code])
-    throw validation("Unknown state code", [
-      { field: "state_code", code: "invalid_state", message: "Use a GST state code such as 29" },
+/** Country defaults to the organization's; region and phones follow the lead's country. */
+async function normalizeLocation<T extends Partial<LeadInput>>(
+  tx: Tx,
+  input: T,
+  before?: { country: string | null },
+): Promise<T> {
+  const out = { ...input };
+  const country = (out.country ?? before?.country ?? (await orgCountry(tx))).toUpperCase();
+  if (!isCountryCode(country))
+    throw validation("Choose a country", [
+      { field: "country", code: "invalid", message: "Choose a country" },
     ]);
+  if (out.country !== undefined || !before) out.country = country;
+  regionOrThrow(country, out.region_code);
+  if ("phone" in out) out.phone = phoneOrThrow(out.phone, country, "phone");
+  if ("alternate_phone" in out)
+    out.alternate_phone = phoneOrThrow(out.alternate_phone, country, "alternate_phone");
+  return out;
+}
+
+function validateLeadFields(input: Partial<LeadInput>) {
   if (input.status === "lost" && !input.lost_reason?.trim())
     throw validation("Give a reason for marking the lead lost", [
       { field: "lost_reason", code: "required", message: "Enter why the lead was lost" },
@@ -139,7 +158,7 @@ async function insertLead(tx: Tx, ctx: RequestContext, ownerId: string, input: L
   const number = await nextNumber(tx, ctx.orgId, "lead", "LD");
   await tx.query(
     `INSERT INTO leads (id, organization_id, number, first_name, last_name, company_name, email, phone, alternate_phone, job_title,
-       website, source, status, industry, company_size, country, state_code, city, description, score, lost_reason,
+       website, source, status, industry, company_size, country, region_code, city, description, score, lost_reason,
        next_follow_up_at, owner_member_id, created_by, updated_by)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$24)`,
     [
@@ -158,8 +177,8 @@ async function insertLead(tx: Tx, ctx: RequestContext, ownerId: string, input: L
       input.status ?? "new",
       input.industry ?? null,
       input.company_size ?? null,
-      input.country ?? "IN",
-      input.state_code ?? null,
+      input.country,
+      input.region_code ?? null,
       input.city ?? null,
       input.description ?? null,
       input.score ?? 0,
@@ -222,7 +241,8 @@ export const IMPORT_COLUMNS = [
   "source",
   "industry",
   "city",
-  "state_code",
+  "country",
+  "region_code",
   "description",
 ] as const;
 const MAX_IMPORT_ROWS = 1000;
@@ -280,9 +300,10 @@ export class LeadService {
     });
   }
 
-  async create(ctx: RequestContext, input: LeadInput) {
-    validateLeadFields(input);
+  async create(ctx: RequestContext, raw: LeadInput) {
+    validateLeadFields(raw);
     return withTenant(this.db, ctx.orgId, async (tx) => {
+      const input = await normalizeLocation(tx, raw);
       const grants = await loadGrants(tx, ctx.memberId);
       grants.require("lead:write");
       const ownerId = input.owner_member_id ?? ctx.memberId;
@@ -308,7 +329,8 @@ export class LeadService {
           "invalid_state_transition",
           "A converted lead is read-only; edit the company, contact or deal instead",
         );
-      const { tags, confirm_duplicate, ...fields } = patch;
+      const { tags, confirm_duplicate, ...raw } = patch;
+      const fields = await normalizeLocation(tx, raw, before);
       const nextStatus = fields.status ?? before.status;
       validateLeadFields({
         ...fields,
@@ -428,7 +450,12 @@ export class LeadService {
             (domainFromEmail(lead.email) ? `https://${domainFromEmail(lead.email)}` : null),
           industry: fields.industry ?? lead.industry,
           company_size: fields.company_size ?? lead.company_size,
-          state_code: fields.state_code ?? (fields.gstin ? undefined : lead.state_code),
+          country: fields.country ?? lead.country ?? undefined,
+          region_code:
+            fields.region_code ??
+            (fields.tax_id || (fields.country && fields.country !== lead.country)
+              ? undefined
+              : lead.region_code),
           owner_member_id: fields.owner_member_id ?? lead.owner_member_id,
           confirm_duplicate: input.confirm_duplicate,
         });
@@ -531,7 +558,9 @@ export class LeadService {
       const table = parseCsv(input.csv);
       if (table.length < 2) throw validation("The file has no data rows");
       const header = table[0]!.map((h) => h.trim().toLowerCase().replace(/\s+/g, "_"));
-      const unknown = header.filter((h) => h && !(IMPORT_COLUMNS as readonly string[]).includes(h));
+      const accepted = [...IMPORT_COLUMNS, "state_code"] as readonly string[];
+      const defaultCountry = await orgCountry(tx);
+      const unknown = header.filter((h) => h && !accepted.includes(h));
       if (!header.includes("first_name"))
         throw validation("The file needs a first_name column", [
           { field: "csv", code: "missing_column", message: `Columns: ${IMPORT_COLUMNS.join(", ")}` },
@@ -551,15 +580,29 @@ export class LeadService {
         const rowNumber = i + 2; // 1-based, after the header
         const rec: Record<string, string | null> = {};
         header.forEach((h, j) => {
-          if ((IMPORT_COLUMNS as readonly string[]).includes(h)) rec[h] = (cells[j] ?? "").trim() || null;
+          if (accepted.includes(h)) rec[h] = (cells[j] ?? "").trim() || null;
         });
         const messages: string[] = [];
         if (!rec.first_name) messages.push("first_name is required");
         if (rec.first_name && rec.first_name.length > 100)
           messages.push("first_name is longer than 100 characters");
         if (rec.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rec.email)) messages.push("email is not valid");
-        if (rec.state_code && !GST_STATES[rec.state_code])
-          messages.push("state_code is not a GST state code");
+        // Older templates used state_code for the region.
+        rec.region_code ??= rec.state_code ?? null;
+        const country = (rec.country ?? defaultCountry).toUpperCase();
+        if (!isCountryCode(country)) messages.push("country is not an ISO country code");
+        else {
+          try {
+            regionOrThrow(country, rec.region_code);
+          } catch {
+            messages.push("region_code is not a region of the country");
+          }
+          try {
+            rec.phone = phoneOrThrow(rec.phone, country, "phone") ?? null;
+          } catch {
+            messages.push("phone is not a valid phone number");
+          }
+        }
         if (messages.length) {
           report.push({ row: rowNumber, status: "error", messages });
           continue;
@@ -595,7 +638,8 @@ export class LeadService {
           source: rec.source ?? input.source ?? "import",
           industry: rec.industry,
           city: rec.city,
-          state_code: rec.state_code,
+          country,
+          region_code: rec.region_code,
           description: rec.description,
         });
         report.push({ row: rowNumber, status: "created", messages: [], lead_id: leadId });

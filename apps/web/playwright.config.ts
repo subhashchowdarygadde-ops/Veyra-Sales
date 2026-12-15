@@ -17,7 +17,10 @@ export default defineConfig({
   globalSetup: "./tests/global-setup.ts",
   use: {
     baseURL: "http://localhost:3100",
-    channel: process.env.PLAYWRIGHT_CHANNEL ?? "chrome",
+    // CI uses system Chrome. Elsewhere PLAYWRIGHT_EXECUTABLE_PATH can point at any Chromium build.
+    ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH
+      ? { launchOptions: { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } }
+      : { channel: process.env.PLAYWRIGHT_CHANNEL ?? "chrome" }),
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
   },
@@ -34,6 +37,8 @@ export default defineConfig({
         WEB_PUBLIC_URL: "http://localhost:3100",
         SESSION_SECRET: "e2e-session-secret-e2e-session-secret-0123456789",
         LOG_LEVEL: "warn",
+        // Every test browser shares one IP; the per-IP limit is tested in the API suite.
+        RATE_LIMIT_PER_MINUTE: "5000",
       },
     },
     {

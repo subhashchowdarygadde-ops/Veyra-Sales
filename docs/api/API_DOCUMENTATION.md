@@ -17,9 +17,9 @@
 | `GET /organization` | `org:read` | Profile |
 | `PATCH /organization` | `org:manage` | `legal_name, display_name, country, timezone, default_currency, fy_start_month` |
 | `GET /me/permissions` | member | `{ "deal:read": "own", "invoice:void": null, ... }` |
-| `GET /gst-registrations` | `org:read` | |
-| `POST /gst-registrations` | `org:manage` | GSTIN format, state code and checksum validated |
-| `POST /gst-registrations/{id}/make-default` | `org:manage` | |
+| `GET /tax-registrations` | `org:read` | Replaces `/gst-registrations` (Global foundation) |
+| `POST /tax-registrations` | `org:manage` | Tax ID validated by the organization's country pack (GSTIN format, state code and checksum in India; VAT number in the UK; TRN in the UAE; EIN in the US) |
+| `POST /tax-registrations/{id}/make-default` | `org:manage` | |
 | `GET /members` | `member:read` | With roles |
 | `PATCH /members/{id}` | `member:manage` | `status`, `role_ids`; owner changes need an owner; last active owner protected |
 | `GET /invitations` | `member:read` | Open invitations |
@@ -55,7 +55,7 @@ Duplicates: `409 conflict` with `details[].code = "duplicate"` (hard: same GSTIN
 | `POST /leads/import` | `crm:import` + `lead:write` | `{ csv, dry_run (default true), source? }` → summary and per-row results |
 | `GET/POST /pipelines`, `PATCH /pipelines/{id}` | `deal:read` / `pipeline:manage` | |
 | `POST /pipelines/{id}/stages`, `PATCH /pipeline-stages/{id}`, `POST /pipeline-stages/{id}/archive` | `pipeline:manage` | |
-| `GET /pipelines/{id}/board` | `deal:read` | Stages with `deal_count`, `total_value`, `weighted_value` and up to `per_stage` deals |
+| `GET /pipelines/{id}/board` | `deal:read` | Stages with `deal_count`, `totals: [{currency, value, weighted_value}]` (one entry per currency, never converted) and up to `per_stage` deals |
 | `GET/POST /deals`, `GET/PATCH /deals/{id}` | `deal:read` / `deal:write` | Stage changes only via `move` |
 | `POST /deals/{id}/move` | `deal:write` | `{ stage_id, lost_reason? }`; won needs value > 0; lost needs reason; events `deal.stage_changed`, `deal.won`, `deal.lost` |
 | `GET /deals/{id}/history`, `POST /deals/{id}/archive`, `/restore` | `deal:read` / `deal:write` | |
@@ -76,7 +76,7 @@ Amounts, quantities and rates are decimal strings. Quotation and order totals ar
 | `GET/POST /product-categories` | `product:read` / `product:write` | |
 | `GET/POST /tax-categories`, `POST /tax-categories/{id}/rates`, `/archive`, `/restore` | `product:read` / `tax:manage` | A new rate must start after the latest one and closes it; rates never overlap |
 | `GET/POST /price-lists`, `GET/PATCH /price-lists/{id}`, `PUT /price-lists/{id}/items` | `product:read` / `product:write` | `PUT items` replaces the whole list; assign to a customer with `price_list_id` on the company |
-| `GET/PUT /deals/{id}/items` | `deal:read` / `deal:write` | Open deals only; the deal value becomes the sum of its lines |
+| `GET/PUT /deals/{id}/items` | `deal:read` / `deal:write` | Open deals only; the deal value becomes the sum of its lines, rounded to the deal currency's minor units. Returns `{items, value, currency}` |
 | `POST /quotations/preview` | `quotation:write` | Same calculation as saving; nothing is stored |
 | `GET/POST /quotations`, `GET/PATCH /quotations/{id}` | `quotation:read` / `quotation:write` | `status` filter includes `expired` (derived: sent and past `valid_until` in the org timezone). Create from a deal copies its lines. Only drafts can be edited |
 | `GET /quotations/{id}/versions/{version}`, `GET /quotations/{id}/history` | `quotation:read` | Every version stays readable |
@@ -122,3 +122,19 @@ Totals are computed on the server. Amounts are decimal strings with two decimals
 | `POST /receivables/reminders/run` | `billing_settings:manage` | Runs today's scheduled reminders for the caller's organization now |
 | `GET/PATCH /settings/billing` | `invoice:read` / `billing_settings:manage` | Numbering, terms, branding, reminders. The logo is never written to the audit log |
 | `GET /public/invoices/{token}`, `/pdf` | none (customer link) | Rate limited; issued, unvoided invoices only; unknown, expired or revoked tokens return `404` |
+
+## Global foundation changes (ADR-0006)
+
+| Endpoint | Change |
+|---|---|
+| `POST /organizations`, `PATCH /organization` | Take `country`, `default_currency`, `timezone`, `locale`, `fy_start_month` and `tax_regime`; the regime must be allowed by the country pack (`in_gst` only for India). |
+| `GET/POST /sales-tax-rates`, `POST /sales-tax-rates/{id}/make-default` | US jurisdiction rates: `name`, `region_code`, `components` (1–5 `{code, rate}`), `is_default`. Read with `product:read`, write with `tax:manage`. |
+| `GET/POST/PATCH /tax-categories` | Rates carry `components` instead of `gst_rate`/`cess_rate`; categories carry `reporting_code`. |
+| Companies, leads, addresses | `tax_id`, `tax_id_type`, `tax_status`, `tax_detail`, `other_tax_ids`, `tax_exempt`, `default_currency`, `country`, `region_code` replace `gstin`, `gst_treatment`, `pan` and `state_code`. Postal codes, regions and phones are checked by the country pack. |
+| Products | `item_code` replaces `hsn_sac`; `currency` is required. |
+| Quotations, sales orders, invoices, credit notes | `currency`, `exchange_rate` (required when the pack reports tax in the base currency and the document currency differs: UAE, UK), `tax_treatment` per regime, `place_of_supply_region`, `place_of_supply_country`, `sales_tax_rate_id`; lines return `tax_rates` (the configured components) and `taxes` (the amount of each component). |
+| `POST /payments` | Optional `currency` (defaults to the customer's billing currency); allocations only to invoices in that currency. |
+| `GET /receivables/ageing`, `GET /companies/{id}/statement` | Optional `currency` filter; ageing returns `totals[]` per currency and the statement one currency at a time (default: the customer's billing currency). |
+| `GET /companies/{id}/billing-summary` | Returns `currencies[]`, one block per currency; amounts are never converted. |
+
+Amounts are decimal strings at the currency's precision (`"1050.00"`, `"900"` for JPY, `"12.345"` for KWD). A value with more decimals than the currency allows is a validation error.

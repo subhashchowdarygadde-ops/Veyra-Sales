@@ -3,16 +3,28 @@
 import { useEffect, useState } from "react";
 import { apiPatch } from "@/lib/api";
 import type { BillingSettings } from "@/lib/billing";
+import { NUMBER_PATTERN_HINT, previewNumber } from "@/lib/sales";
 import { useSession } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
 import { useSubmit } from "@/lib/use-submit";
 import { Alert, Button, Field, Input, Loading, PageHeader, Panel, Select, Textarea } from "@/components/ui";
 
+const PAYMENT_HINT: Record<string, string> = {
+  IN: "Bank account, IFSC and UPI ID",
+  AE: "Bank account and IBAN",
+  GB: "Account name, sort code and account number",
+  US: "Bank account, routing number, or payment link",
+};
+
 const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0 16px" };
 
-/** Invoice numbering, payment terms, branding on PDFs and automatic payment reminders. */
+/**
+ * Invoice numbering, payment terms, branding on PDFs, late-fee terms and automatic payment
+ * reminders. Country rules (number length, rounding default, amount in words) come from the
+ * organization's country pack.
+ */
 export default function BillingSettingsPage() {
-  const { can } = useSession();
+  const { can, org, pack } = useSession();
   const settings = useResource<BillingSettings>("/settings/billing");
   const { run, busy, error, fieldErrors } = useSubmit();
   const [f, setF] = useState<BillingSettings | null>(null);
@@ -46,9 +58,17 @@ export default function BillingSettingsPage() {
     .filter(Boolean)
     .map((x) => Number.parseInt(x, 10));
   const offsetsValid = parsedOffsets.every((n) => Number.isInteger(n) && n >= -30 && n <= 365);
-  const now = new Date();
-  const fyStart = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
-  const year = `${String(fyStart % 100).padStart(2, "0")}-${String((fyStart + 1) % 100).padStart(2, "0")}`;
+  const fyStartMonth = org?.fy_start_month ?? pack.fyStartMonth;
+  const sample = previewNumber({
+    pattern: f.number_pattern,
+    prefix: f.invoice_prefix,
+    fyStartMonth,
+    maxLength: f.number_max_length,
+  });
+  const monthName = new Intl.DateTimeFormat("en", { month: "long" }).format(
+    new Date(2026, fyStartMonth - 1, 1),
+  );
+  const currency = org?.default_currency ?? "INR";
 
   async function save() {
     if (!f) return;
@@ -65,7 +85,12 @@ export default function BillingSettingsPage() {
       footer_text: f.footer_text?.trim() || null,
       accent_color: f.accent_color,
       logo_data_url: f.logo_data_url,
-      round_off_to_rupee: f.round_off_to_rupee,
+      round_off_to_whole: f.round_off_to_whole,
+      number_pattern: f.number_pattern,
+      show_amount_in_words: f.show_amount_in_words,
+      late_fee_type: f.late_fee_type,
+      late_fee_value: f.late_fee_type === "none" ? null : f.late_fee_value,
+      late_fee_period_days: f.late_fee_type === "percent" ? f.late_fee_period_days : null,
       reminders_enabled: f.reminders_enabled,
       reminder_offsets: parsedOffsets,
     };
@@ -87,17 +112,29 @@ export default function BillingSettingsPage() {
       {saved ? <Alert tone="success">Settings saved.</Alert> : null}
       <Panel title="Numbering">
         <div style={grid}>
-          <Field
-            label="Invoice prefix"
-            htmlFor="b-ip"
-            hint={`Numbers look like ${f.invoice_prefix}/${year}/00001`}
-            error={fieldErrors.invoice_prefix}
-          >
+          <Field label="Invoice prefix" htmlFor="b-ip" error={fieldErrors.invoice_prefix}>
             <Input
               id="b-ip"
               value={f.invoice_prefix}
               disabled={!manage}
               onChange={(e) => set("invoice_prefix", e.target.value.toUpperCase())}
+            />
+          </Field>
+          <Field
+            label="Number pattern"
+            htmlFor="b-pattern"
+            hint={
+              sample.ok
+                ? `Next invoice looks like ${sample.number} (at most ${f.number_max_length} characters)`
+                : NUMBER_PATTERN_HINT
+            }
+            error={fieldErrors.number_pattern ?? (sample.ok ? undefined : sample.reason)}
+          >
+            <Input
+              id="b-pattern"
+              value={f.number_pattern}
+              disabled={!manage}
+              onChange={(e) => set("number_pattern", e.target.value.toUpperCase())}
             />
           </Field>
           <Field label="Credit note prefix" htmlFor="b-cp" error={fieldErrors.credit_note_prefix}>
@@ -138,7 +175,7 @@ export default function BillingSettingsPage() {
               disabled={!manage}
               onChange={(e) => set("number_reset", e.target.value as BillingSettings["number_reset"])}
             >
-              <option value="financial_year">Every financial year (April)</option>
+              <option value="financial_year">Every financial year ({monthName})</option>
               <option value="never">Never (one continuous series)</option>
             </Select>
           </Field>
@@ -160,12 +197,23 @@ export default function BillingSettingsPage() {
           <Field label="Round off totals" htmlFor="b-round">
             <Select
               id="b-round"
-              value={f.round_off_to_rupee ? "yes" : "no"}
+              value={f.round_off_to_whole ? "yes" : "no"}
               disabled={!manage}
-              onChange={(e) => set("round_off_to_rupee", e.target.value === "yes")}
+              onChange={(e) => set("round_off_to_whole", e.target.value === "yes")}
             >
-              <option value="yes">To the nearest rupee</option>
+              <option value="yes">To the nearest whole {currency}</option>
               <option value="no">No rounding</option>
+            </Select>
+          </Field>
+          <Field label="Amount in words" htmlFor="b-words">
+            <Select
+              id="b-words"
+              value={f.show_amount_in_words ? "yes" : "no"}
+              disabled={!manage}
+              onChange={(e) => set("show_amount_in_words", e.target.value === "yes")}
+            >
+              <option value="yes">Print the total in words</option>
+              <option value="no">Do not print</option>
             </Select>
           </Field>
         </div>
@@ -190,7 +238,7 @@ export default function BillingSettingsPage() {
         <Field
           label="How to pay"
           htmlFor="b-pay"
-          hint="Bank account, IFSC and UPI ID, printed on every invoice and shown on the customer link"
+          hint={`${PAYMENT_HINT[pack.country] ?? "Bank account and payment details"}, printed on every invoice and shown on the customer link`}
         >
           <Textarea
             id="b-pay"
@@ -254,6 +302,61 @@ export default function BillingSettingsPage() {
             onChange={(e) => set("footer_text", e.target.value)}
           />
         </Field>
+      </Panel>
+      <Panel title="Late payment">
+        <div style={grid}>
+          <Field label="Late fee terms" htmlFor="b-late" error={fieldErrors.late_fee_type}>
+            <Select
+              id="b-late"
+              value={f.late_fee_type}
+              disabled={!manage}
+              onChange={(e) => set("late_fee_type", e.target.value as BillingSettings["late_fee_type"])}
+            >
+              <option value="none">None</option>
+              <option value="percent">Interest, percent per period</option>
+              <option value="fixed">Fixed fee</option>
+            </Select>
+          </Field>
+          {f.late_fee_type !== "none" ? (
+            <Field
+              label={f.late_fee_type === "percent" ? "Rate (%)" : `Fee (${currency})`}
+              htmlFor="b-late-value"
+              error={fieldErrors.late_fee_value}
+            >
+              <Input
+                id="b-late-value"
+                inputMode="decimal"
+                value={f.late_fee_value ?? ""}
+                disabled={!manage}
+                onChange={(e) => set("late_fee_value", e.target.value)}
+              />
+            </Field>
+          ) : null}
+          {f.late_fee_type === "percent" ? (
+            <Field
+              label="Per (days)"
+              htmlFor="b-late-days"
+              hint="30 for monthly, 365 for yearly"
+              error={fieldErrors.late_fee_period_days}
+            >
+              <Input
+                id="b-late-days"
+                type="number"
+                min={1}
+                max={365}
+                value={f.late_fee_period_days ?? ""}
+                disabled={!manage}
+                onChange={(e) =>
+                  set("late_fee_period_days", e.target.value ? Number.parseInt(e.target.value, 10) : null)
+                }
+              />
+            </Field>
+          ) : null}
+        </div>
+        <p className="muted" style={{ fontSize: 13, margin: 0 }}>
+          The terms are printed on invoices issued from now on and repeated in reminders. VEYRA Sales never
+          adds the fee to an invoice by itself. Check what your country allows before charging it.
+        </p>
       </Panel>
       <Panel title="Payment reminders">
         <div style={grid}>

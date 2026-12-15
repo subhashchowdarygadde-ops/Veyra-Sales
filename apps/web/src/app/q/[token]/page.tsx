@@ -3,7 +3,7 @@
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, apiGet, apiPost } from "@/lib/api";
-import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
+import { formatDate, formatDateTime, formatMoney, setFormatLocale } from "@/lib/format";
 import { QUOTATION_STATUS, type DocTotals, type QuotationStatus } from "@/lib/sales";
 import { Actions, Alert, Badge, Button, ButtonLink, Field, Input, Loading, Textarea } from "@/components/ui";
 import { DocumentView, salesStyles as s } from "@/components/sales/document-view";
@@ -34,7 +34,9 @@ export default function PublicQuotationPage() {
 
   const load = useCallback(async () => {
     try {
-      setQ(await apiGet<PublicQuotation>(`/public/quotations/${token}`));
+      const d = await apiGet<PublicQuotation>(`/public/quotations/${token}`);
+      setFormatLocale(d.supplier.locale ?? "en");
+      setQ(d);
     } catch (e) {
       setLoadError(
         e instanceof ApiError && e.status === 404

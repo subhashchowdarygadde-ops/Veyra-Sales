@@ -4,8 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { apiPatch, apiPost } from "@/lib/api";
 import {
   COMPANY_SIZES,
-  GST_TREATMENTS,
-  STATES,
+  TAX_STATUSES,
   dropEmpty,
   nullEmpty,
   type Company,
@@ -19,7 +18,22 @@ import { useSession } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
 import { useSubmit } from "@/lib/use-submit";
 import { Actions, Alert, Button, Dialog, Field, Input, Row, Select, Textarea } from "@/components/ui";
+import {
+  CountrySelect,
+  CurrencySelect,
+  RegionInput,
+  customerTaxIdTypes,
+  hasRegionList,
+  regionFieldLabel,
+} from "@/components/geo/fields";
 import { DuplicateAlert, MemberSelect, RecordPicker, crmStyles as s, useMembers } from "./common";
+
+const PHONE_EXAMPLE: Record<string, string> = {
+  IN: "+91 98450 12345",
+  AE: "+971 50 123 4567",
+  GB: "+44 20 7946 0958",
+  US: "+1 415 555 0132",
+};
 
 const tagsToText = (tags: string[] | undefined) => (tags ?? []).join(", ");
 const textToTags = (text: string) =>
@@ -27,19 +41,6 @@ const textToTags = (text: string) =>
     .split(",")
     .map((t) => t.trim())
     .filter(Boolean);
-
-function StateSelect({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
-  return (
-    <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">Choose a state</option>
-      {STATES.map(([code, name]) => (
-        <option key={code} value={code}>
-          {name} ({code})
-        </option>
-      ))}
-    </Select>
-  );
-}
 
 // ------------------------------------------------------------------ lead
 const BLANK_LEAD = {
@@ -52,7 +53,8 @@ const BLANK_LEAD = {
   website: "",
   source: "",
   city: "",
-  state_code: "",
+  country: "",
+  region_code: "",
   next_follow_up_at: "",
   description: "",
   tags: "",
@@ -71,6 +73,7 @@ export function LeadDialog({
   onSaved: (lead: Lead) => void;
 }) {
   const [form, setForm] = useState(BLANK_LEAD);
+  const { org } = useSession();
   const { members } = useMembers();
   const { busy, error, fieldErrors, run, duplicate } = useSubmit();
   useEffect(() => {
@@ -87,15 +90,16 @@ export function LeadDialog({
             website: lead.website ?? "",
             source: lead.source ?? "",
             city: lead.city ?? "",
-            state_code: lead.state_code ?? "",
+            country: lead.country ?? "",
+            region_code: lead.region_code ?? "",
             next_follow_up_at: toLocalInput(lead.next_follow_up_at),
             description: lead.description ?? "",
             tags: tagsToText(lead.tags),
             owner_member_id: lead.owner_member_id,
           }
-        : BLANK_LEAD,
+        : { ...BLANK_LEAD, country: org?.country ?? "" },
     );
-  }, [open, lead]);
+  }, [open, lead, org]);
 
   async function save(confirm = false) {
     const { tags, next_follow_up_at, owner_member_id, ...fields } = form;
@@ -154,7 +158,7 @@ export function LeadDialog({
               type="tel"
               value={form.phone}
               onChange={set("phone")}
-              placeholder="+91 98450 12345"
+              placeholder={PHONE_EXAMPLE[form.country] ?? "+44 20 7946 0958"}
             />
           </Field>
         </Row>
@@ -180,17 +184,34 @@ export function LeadDialog({
           ))}
         </datalist>
         <Row>
+          <Field label="Country" htmlFor="lead_country" error={fieldErrors.country}>
+            <CountrySelect
+              id="lead_country"
+              value={form.country}
+              onChange={(v) => setForm({ ...form, country: v, region_code: "" })}
+            />
+          </Field>
           <Field label="City" htmlFor="lead_city">
             <Input id="lead_city" value={form.city} onChange={set("city")} />
           </Field>
-          <Field label="State" htmlFor="lead_state" error={fieldErrors.state_code}>
-            <StateSelect
-              id="lead_state"
-              value={form.state_code}
-              onChange={(v) => setForm({ ...form, state_code: v })}
-            />
-          </Field>
         </Row>
+        {hasRegionList(form.country) ? (
+          <Row>
+            <Field
+              label={regionFieldLabel(form.country)}
+              htmlFor="lead_state"
+              error={fieldErrors.region_code}
+            >
+              <RegionInput
+                id="lead_state"
+                country={form.country}
+                value={form.region_code}
+                onChange={(v) => setForm({ ...form, region_code: v })}
+              />
+            </Field>
+            <span />
+          </Row>
+        ) : null}
         <Row>
           <Field label="Next follow-up" htmlFor="lead_follow">
             <Input
@@ -241,8 +262,13 @@ export function CompanyFields({
   fieldErrors: Record<string, string>;
   prefix?: string;
 }) {
+  const { org } = useSession();
   const set = (k: string) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
-  const needsGstin = ["registered", "composition", "sez"].includes(form.gst_treatment ?? "");
+  const country = form.country || org?.country || "IN";
+  const idTypes = customerTaxIdTypes(country);
+  const idType = idTypes.find((t) => t.value === form.tax_id_type) ?? idTypes[0];
+  const registered = (form.tax_status ?? "unregistered") === "registered";
+  const indianGst = org?.tax_regime === "in_gst" && country === "IN";
   return (
     <>
       <Row>
@@ -254,18 +280,45 @@ export function CompanyFields({
             id={`${prefix}_website`}
             value={form.website ?? ""}
             onChange={set("website")}
-            placeholder="example.in"
+            placeholder="example.com"
           />
         </Field>
       </Row>
       <Row>
-        <Field label="GST treatment" htmlFor={`${prefix}_gst_treatment`}>
-          <Select
-            id={`${prefix}_gst_treatment`}
-            value={form.gst_treatment ?? "unregistered"}
-            onChange={set("gst_treatment")}
+        <Field label="Country" htmlFor={`${prefix}_country`} error={fieldErrors.country}>
+          <CountrySelect
+            id={`${prefix}_country`}
+            value={country}
+            onChange={(v) =>
+              setForm({ ...form, country: v, region_code: "", tax_id_type: "", tax_detail: "" })
+            }
+          />
+        </Field>
+        {hasRegionList(country) ? (
+          <Field
+            label={regionFieldLabel(country)}
+            htmlFor={`${prefix}_state`}
+            error={fieldErrors.region_code}
           >
-            {GST_TREATMENTS.map((t) => (
+            <RegionInput
+              id={`${prefix}_state`}
+              country={country}
+              value={form.region_code ?? ""}
+              onChange={(v) => setForm({ ...form, region_code: v })}
+            />
+          </Field>
+        ) : (
+          <span />
+        )}
+      </Row>
+      <Row>
+        <Field label="Tax status" htmlFor={`${prefix}_tax_status`} error={fieldErrors.tax_status}>
+          <Select
+            id={`${prefix}_tax_status`}
+            value={form.tax_status ?? "unregistered"}
+            onChange={set("tax_status")}
+          >
+            {TAX_STATUSES.map((t) => (
               <option key={t.value} value={t.value}>
                 {t.label}
               </option>
@@ -273,32 +326,84 @@ export function CompanyFields({
           </Select>
         </Field>
         <Field
-          label={needsGstin ? "GSTIN" : "GSTIN (optional)"}
-          htmlFor={`${prefix}_gstin`}
-          error={fieldErrors.gstin}
-          hint="15 characters; state and PAN are filled from it"
+          label={`${idType?.label ?? "Tax ID"}${registered ? "" : " (optional)"}`}
+          htmlFor={`${prefix}_tax_id`}
+          error={fieldErrors.tax_id ?? fieldErrors.tax_id_type}
+          hint={
+            country === "IN" && idType?.value === "IN_GSTIN"
+              ? "15 characters; state and PAN are filled from it"
+              : idType?.example
+                ? `e.g. ${idType.example}`
+                : undefined
+          }
         >
           <Input
-            id={`${prefix}_gstin`}
-            value={form.gstin ?? ""}
-            onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
-            maxLength={15}
-            disabled={form.gst_treatment === "overseas"}
+            id={`${prefix}_tax_id`}
+            value={form.tax_id ?? ""}
+            onChange={(e) => setForm({ ...form, tax_id: e.target.value.toUpperCase() })}
+            maxLength={40}
           />
         </Field>
       </Row>
+      {idTypes.length > 1 || indianGst ? (
+        <Row>
+          {idTypes.length > 1 ? (
+            <Field label="Tax ID type" htmlFor={`${prefix}_tax_id_type`}>
+              <Select id={`${prefix}_tax_id_type`} value={idType?.value ?? ""} onChange={set("tax_id_type")}>
+                {idTypes.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : (
+            <span />
+          )}
+          {indianGst ? (
+            <Field label="GST category" htmlFor={`${prefix}_tax_detail`} error={fieldErrors.tax_detail}>
+              <Select id={`${prefix}_tax_detail`} value={form.tax_detail ?? ""} onChange={set("tax_detail")}>
+                <option value="">Regular</option>
+                <option value="composition">Composition dealer</option>
+                <option value="sez">SEZ unit or developer</option>
+              </Select>
+            </Field>
+          ) : (
+            <span />
+          )}
+        </Row>
+      ) : null}
       <Row>
-        <Field label="State" htmlFor={`${prefix}_state`} error={fieldErrors.state_code}>
-          <StateSelect
-            id={`${prefix}_state`}
-            value={form.state_code ?? ""}
-            onChange={(v) => setForm({ ...form, state_code: v })}
+        <Field
+          label="Billing currency"
+          htmlFor={`${prefix}_currency`}
+          hint="New quotations and invoices for this customer start in this currency"
+          error={fieldErrors.default_currency}
+        >
+          <CurrencySelect
+            id={`${prefix}_currency`}
+            value={form.default_currency ?? ""}
+            onChange={(v) => setForm({ ...form, default_currency: v })}
+            emptyLabel={`Organization currency (${org?.default_currency ?? "INR"})`}
           />
         </Field>
         <Field label="Industry" htmlFor={`${prefix}_industry`}>
           <Input id={`${prefix}_industry`} value={form.industry ?? ""} onChange={set("industry")} />
         </Field>
       </Row>
+      {org?.tax_regime === "us_sales_tax" ? (
+        <Field label="Sales tax" htmlFor={`${prefix}_tax_exempt`}>
+          <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>
+            <input
+              id={`${prefix}_tax_exempt`}
+              type="checkbox"
+              checked={form.tax_exempt === "true"}
+              onChange={(e) => setForm({ ...form, tax_exempt: e.target.checked ? "true" : "" })}
+            />{" "}
+            Exempt (resale or exemption certificate on file)
+          </label>
+        </Field>
+      ) : null}
     </>
   );
 }
@@ -316,7 +421,7 @@ export function CompanyDialog({
 }) {
   const [form, setForm] = useState<Record<string, string>>({});
   const { members } = useMembers();
-  const { can } = useSession();
+  const { can, org } = useSession();
   const priceLists = useResource<{ id: string; name: string; archived_at: string | null }[]>(
     open && can("product:read") ? "/price-lists" : null,
   );
@@ -329,9 +434,14 @@ export function CompanyDialog({
             name: company.name,
             legal_name: company.legal_name ?? "",
             website: company.website ?? "",
-            gst_treatment: company.gst_treatment,
-            gstin: company.gstin ?? "",
-            state_code: company.state_code ?? "",
+            country: company.country,
+            region_code: company.region_code ?? "",
+            tax_status: company.tax_status,
+            tax_detail: company.tax_detail ?? "",
+            tax_id_type: company.tax_id_type ?? "",
+            tax_id: company.tax_id ?? "",
+            default_currency: company.default_currency ?? "",
+            tax_exempt: company.tax_exempt ? "true" : "",
             industry: company.industry ?? "",
             company_size: company.company_size ?? "",
             account_type: company.account_type,
@@ -342,15 +452,16 @@ export function CompanyDialog({
             owner_member_id: company.owner_member_id,
             price_list_id: company.price_list_id ?? "",
           }
-        : { gst_treatment: "unregistered", account_type: "prospect" },
+        : { tax_status: "unregistered", account_type: "prospect" },
     );
   }, [open, company]);
   const set = (k: string) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
 
   async function save(confirm = false) {
-    const { tags = "", payment_terms_days = "", owner_member_id = "", ...fields } = form;
+    const { tags = "", payment_terms_days = "", owner_member_id = "", tax_exempt = "", ...fields } = form;
     const payload = {
       ...(company ? nullEmpty(fields) : dropEmpty(fields)),
+      ...(company || tax_exempt ? { tax_exempt: tax_exempt === "true" } : {}),
       tags: textToTags(tags),
       payment_terms_days: payment_terms_days ? Number(payment_terms_days) : null,
       ...(owner_member_id ? { owner_member_id } : {}),
@@ -409,7 +520,11 @@ export function CompanyDialog({
               onChange={set("payment_terms_days")}
             />
           </Field>
-          <Field label="Credit limit (₹)" htmlFor="co_credit" error={fieldErrors.credit_limit}>
+          <Field
+            label={`Credit limit (${form.default_currency || org?.default_currency || "INR"})`}
+            htmlFor="co_credit"
+            error={fieldErrors.credit_limit}
+          >
             <Input
               id="co_credit"
               inputMode="decimal"
@@ -616,6 +731,7 @@ export function DealDialog({
         ? {
             name: deal.name,
             value: deal.value,
+            currency: deal.currency,
             expected_close_date: deal.expected_close_date ?? "",
             source: deal.source ?? "",
             competitor: deal.competitor ?? "",
@@ -696,7 +812,7 @@ export function DealDialog({
           </Field>
         ) : null}
         <Row>
-          <Field label="Value (₹)" htmlFor="deal_value" error={fieldErrors.value} hint="Up to 2 decimals">
+          <Field label="Value" htmlFor="deal_value" error={fieldErrors.value}>
             <Input
               id="deal_value"
               inputMode="decimal"
@@ -705,6 +821,16 @@ export function DealDialog({
               placeholder="0.00"
             />
           </Field>
+          <Field label="Currency" htmlFor="deal_currency" error={fieldErrors.currency}>
+            <CurrencySelect
+              id="deal_currency"
+              value={form.currency ?? ""}
+              onChange={(v) => setForm({ ...form, currency: v })}
+              emptyLabel="Customer's billing currency"
+            />
+          </Field>
+        </Row>
+        <Row>
           <Field label="Expected close" htmlFor="deal_close" error={fieldErrors.expected_close_date}>
             <Input
               id="deal_close"
@@ -812,8 +938,9 @@ export function ConvertDialog({
     setCompanyForm({
       name: lead.company_name ?? "",
       website: lead.website ?? "",
-      gst_treatment: "unregistered",
-      state_code: lead.state_code ?? "",
+      tax_status: "unregistered",
+      country: lead.country ?? "",
+      region_code: lead.region_code ?? "",
       industry: lead.industry ?? "",
     });
     setDeal({
@@ -855,7 +982,7 @@ export function ConvertDialog({
         noValidate
       >
         <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-          Creates the customer records in one step. Existing companies and contacts are matched by GSTIN,
+          Creates the customer records in one step. Existing companies and contacts are matched by tax ID,
           email, name and website, so nothing is created twice.
         </p>
         {duplicate ? (
@@ -939,7 +1066,12 @@ export function ConvertDialog({
               />
             </Field>
             <Row>
-              <Field label="Value (₹)" htmlFor="cv_deal_value" error={fieldErrors.value}>
+              <Field
+                label="Value"
+                hint="In the customer's billing currency"
+                htmlFor="cv_deal_value"
+                error={fieldErrors.value}
+              >
                 <Input
                   id="cv_deal_value"
                   inputMode="decimal"
