@@ -1,0 +1,26 @@
+{
+  "name": "@veyra-sales/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "VEYRA Sales web app (Next.js).",
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "typecheck": "tsc --noEmit",
+    "test": "echo 'web unit tests: none yet; e2e runs with pnpm --filter @veyra-sales/web e2e'",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "lucide-react": "^1.91.0",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0"
+  }
+}

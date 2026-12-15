@@ -1,0 +1,48 @@
+# VEYRA Sales Architecture
+
+Reflects the implementation as of Phase 1. Target architecture and later modules: `docs/BLUEPRINT.md` §8–11.
+
+## System shape
+
+Modular monolith (ADR-0001): one API process (`apps/api`), one web app (`apps/web`), one PostgreSQL database owned by VEYRA Sales. A worker process for the outbox relay, PDFs, emails and scheduled jobs arrives with the first module that needs it (Phase 3/4).
+
+```mermaid
+flowchart LR
+  Browser -->|HTTPS, session cookie + CSRF header| API
+  subgraph API[apps/api - Fastify]
+    Hook[onRequest: AuthProvider -> principal, CSRF] --> Routes
+    Routes[/api/v1 routes, Zod validation/] --> Services[module services]
+    Services --> Shared[withTenant / audit / outbox]
+  end
+  Shared -->|veyra_app role, SET LOCAL app.org_id| PG[(PostgreSQL 16 + RLS)]
+```
+
+## Request lifecycle
+
+1. `genReqId` assigns `req_<uuidv7>` (or accepts a well-formed `X-Request-Id`).
+2. `onRequest`: unsign session cookie → `AuthProvider.authenticate` → `req.principal`; CSRF check for unsafe methods.
+3. Route schema validation (Zod) → 422 with field details on failure.
+4. Route calls `requireTenant(req)` → `RequestContext { orgId, userId, memberId, requestId, ip, userAgent }`.
+5. Service opens `withTenant` transaction → `loadGrants().require(permission)` → business logic → `writeAudit` and `enqueueEvent` in the same transaction.
+6. Response `{ data, meta: { request_id } }`; errors `{ error: { code, message, details, request_id } }`.
+
+## Modules (implemented)
+
+| Module | Owns | Public API |
+|---|---|---|
+| identity | users, sessions | `AuthProvider`, `LocalAuthProvider`, `IdentityService`, `identityRoutes` |
+| organization | organizations, organization_members, roles, role_permissions, member_roles, invitations, teams, team_members, gst_registrations | services, `loadGrants`, `visibleOwnerIds`, `organizationRoutes` |
+| audit | (reads audit_logs) | `auditRoutes` |
+
+Shared infrastructure: `audit_logs` (append-only), `outbox_events`, `idempotency_keys` (used from Phase 4 for money-moving endpoints).
+
+## Key decisions
+
+- ADR-0001 modular monolith · ADR-0002 stack (Fastify, node-postgres, SQL migrations) · ADR-0003 RLS tenant isolation · ADR-0004 money and immutable documents · ADR-0005 outbox.
+
+## Ecosystem readiness
+
+- Organization and user ids are UUIDs and accept external issuance (VEYRA Hub).
+- `users.identity_provider/external_subject` link local users to a future central identity.
+- `AuthProvider` can be replaced with OIDC without touching modules.
+- Events are written to `outbox_events` with the ecosystem envelope fields (`organization.created`, `organization.member_added` so far).
