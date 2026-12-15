@@ -93,10 +93,16 @@ export class GatewayService {
     const box = this.box;
     const adapter = adapterFor(this.adapters, input.provider);
     // Verify the keys before anything is stored.
+    const creds = { secretKey: input.secret_key, publicKey: input.public_key ?? null };
     const account = await adapter
-      .verifyCredentials({ secretKey: input.secret_key, publicKey: input.public_key ?? null })
-      .catch((err) => gatewayFieldError(err, "secret_key"));
-    const mode = adapter.isLiveKey(input.secret_key) ? "live" : "test";
+      .verifyCredentials(creds)
+      .catch((err) =>
+        gatewayFieldError(
+          err,
+          err instanceof GatewayError && err.gatewayCode === "invalid_key_id" ? "public_key" : "secret_key",
+        ),
+      );
+    const mode = adapter.isLive(creds) ? "live" : "test";
     return withTenant(this.db, ctx.orgId, async (tx) => {
       (await loadGrants(tx, ctx.memberId)).require("billing_settings:manage");
       const now = this.clock.now();
@@ -178,6 +184,15 @@ export class GatewayService {
         changes.webhook_secret = input.webhook_secret ? "[redacted]" : null;
       }
       if (input.public_key !== undefined) {
+        // A Razorpay key id is half of the credential: changing it means connecting again.
+        if (g.provider === "razorpay" && input.public_key !== g.public_key)
+          throw validation("Connect Razorpay again to change the key id", [
+            {
+              field: "public_key",
+              code: "reconnect_required",
+              message: "Connect again with the new key id and secret",
+            },
+          ]);
         params.push(input.public_key);
         sets.push(`public_key = $${params.length}`);
         changes.public_key = { from: g.public_key, to: input.public_key };
@@ -228,15 +243,21 @@ export class GatewayService {
   }
 }
 
-/** The organization's gateway that can take this currency, ready for checkout, if any. */
+/**
+ * The organization's gateway for an invoice in this currency, ready for checkout, if any. With
+ * both connected, Razorpay takes INR (UPI, netbanking and Indian cards) and Stripe the rest.
+ */
 export async function readyGatewayFor(
   tx: Tx,
   adapters: Adapters,
   currency: string,
 ): Promise<GatewayRow | null> {
   const { rows } = await tx.query<GatewayRow>(
-    `SELECT * FROM payment_gateways WHERE status = 'active' AND webhook_secret_enc IS NOT NULL
-      ORDER BY CASE provider WHEN 'stripe' THEN 1 ELSE 2 END`,
+    "SELECT * FROM payment_gateways WHERE status = 'active' AND webhook_secret_enc IS NOT NULL",
   );
-  return rows.find((g) => adapters[g.provider]?.supportsCurrency(currency)) ?? null;
+  const rank = (g: GatewayRow) => (g.provider === (currency === "INR" ? "razorpay" : "stripe") ? 0 : 1);
+  return (
+    rows.sort((a, b) => rank(a) - rank(b)).find((g) => adapters[g.provider]?.supportsCurrency(currency)) ??
+    null
+  );
 }

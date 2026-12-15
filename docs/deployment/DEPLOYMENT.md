@@ -48,6 +48,6 @@ The email worker claims messages with `SKIP LOCKED`, so a second worker would no
 ## Online payments (Phase 5a)
 
 - Set `GATEWAY_SECRETS_KEY` (32 random bytes, base64) from AWS Secrets Manager in ap-south-1. Without it the settings page explains that online payments are off and no keys can be stored. Back it up with the database backups' key material: losing it means every organization must re-enter its gateway keys.
-- The API must be reachable from the gateway at `API_PUBLIC_URL` (webhook endpoint `/api/v1/webhooks/{provider}/{token}`) over HTTPS. Outbound HTTPS to `api.stripe.com` (and later `api.razorpay.com`) must be allowed.
+- The API must be reachable from the gateway at `API_PUBLIC_URL` (webhook endpoint `/api/v1/webhooks/{provider}/{token}`) over HTTPS. Outbound HTTPS to `api.stripe.com` and `api.razorpay.com` must be allowed.
 - `JOBS_ENABLED=true` on one or more instances runs webhook retries and checkout read-backs every `GATEWAY_JOB_INTERVAL_SECONDS` (default 120). Safe on several instances: processing takes a row lock on each checkout.
 - Before go-live, run the Stripe test-mode checklist in docs/testing/TESTING.md with real test keys.

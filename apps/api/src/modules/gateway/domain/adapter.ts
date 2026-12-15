@@ -54,7 +54,8 @@ export interface CheckoutState {
 export interface VerifiedEvent {
   id: string;
   type: string;
-  livemode: boolean;
+  /** null when the provider's events do not say (Razorpay): the read-back decides. */
+  livemode: boolean | null;
   /** Checkout session (or payment link) the event is about, if any. */
   sessionId: string | null;
   objectId: string | null;
@@ -93,8 +94,8 @@ export interface PaymentGatewayAdapter {
     webhookSecret: string,
     now: Date,
   ): VerifiedEvent;
-  /** Whether a key looks like a live (not test) key. */
-  isLiveKey(secretKey: string): boolean;
+  /** Whether the credentials are live (not test) keys. */
+  isLive(creds: GatewayCredentials): boolean;
   /** Currencies the provider can charge, or null when it accepts any ISO currency we support. */
   supportsCurrency(currency: string): boolean;
 }

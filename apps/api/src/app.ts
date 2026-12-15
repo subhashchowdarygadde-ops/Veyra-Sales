@@ -66,6 +66,7 @@ import {
 import {
   GatewayService,
   OnlinePaymentService,
+  RazorpayAdapter,
   StripeAdapter,
   gatewayRoutes,
   webhookRoutes,
@@ -89,7 +90,10 @@ export interface AppDeps {
 }
 
 export function defaultGatewayAdapters(config: AppConfig): Adapters {
-  return { stripe: new StripeAdapter(config.STRIPE_API_BASE, config.GATEWAY_TIMEOUT_MS) };
+  return {
+    stripe: new StripeAdapter(config.STRIPE_API_BASE, config.GATEWAY_TIMEOUT_MS),
+    razorpay: new RazorpayAdapter(config.RAZORPAY_API_BASE, config.GATEWAY_TIMEOUT_MS),
+  };
 }
 
 export function onlinePaymentsFor(config: AppConfig, db: Db, clock: Clock, adapters?: Adapters) {

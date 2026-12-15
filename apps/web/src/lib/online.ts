@@ -68,7 +68,7 @@ export const WEBHOOK_EVENTS: Record<GatewayProvider, string[]> = {
     "checkout.session.async_payment_failed",
     "checkout.session.expired",
   ],
-  razorpay: [],
+  razorpay: ["payment_link.paid", "payment_link.expired", "payment_link.cancelled"],
 };
 
 export interface PayOptions {
