@@ -25,6 +25,7 @@ export const en = {
     invoices: "Invoices",
     payments: "Payments",
     onlinePayments: "Online payments",
+    subscriptions: "Recurring billing",
     creditNotes: "Credit notes",
     receivables: "Receivables",
     organization: "Organization",

@@ -198,7 +198,7 @@ describe("global foundation schema (0005)", () => {
         "UPDATE organizations SET country = 'GB', tax_regime = 'vat', locale = 'en-GB', default_currency = 'GBP', timezone = 'Europe/London'",
       ),
     );
-    expect(await migrateDown({ ownerUrl: urls.owner, log: () => {} })).toBe("0006_online_payments");
+    await revertTo(urls.owner, "0005_global");
     await expect(migrateDown({ ownerUrl: urls.owner, log: () => {} })).rejects.toThrow(
       /cannot be reverted: non-India data exists/,
     );

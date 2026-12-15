@@ -7,7 +7,7 @@ Layers and tools: see `docs/BLUEPRINT.md` §13. Results: `docs/testing/TEST_REPO
 | Unit (money/GST) | `packages/money/test` | pure functions | `pnpm --filter @veyra-sales/money test` |
 | Database (RLS, constraints, migrations) | `database/tests` | real PostgreSQL, fresh DB per run | `pnpm --filter @veyra-sales/database test` |
 | API integration (auth, authz, tenant isolation, contracts) | `apps/api/test` | Fastify `inject` + real PostgreSQL | `pnpm --filter @veyra-sales/api test` |
-| E2E | `apps/web/tests` | Playwright | India E2E-001…006, UK/UAE/US E2E-GLB-001…003 |
+| E2E | `apps/web/tests` | Playwright | India E2E-001…006, UK/UAE/US E2E-GLB-001…003, payments E2E-PAY-001/002, recurring billing E2E-SUB-001 |
 
 Rules:
 - Real database, no mocks, for anything touching persistence, permissions or money.
@@ -43,3 +43,17 @@ Razorpay runs against `apps/api/test/support/razorpay-standin.ts` (Payment Links
 5. Let a link expire (or cancel it in the dashboard): the attempt shows Expired; paying again creates a new link.
 6. Refund part of an overpayment: refund appears in Razorpay (`rfnd_…`) and on the payment.
 7. With Stripe also connected: an INR invoice offers Razorpay, a USD invoice offers Stripe.
+
+## Recurring billing
+
+`apps/api/test/subscriptions.test.ts` (SUB-*) and `database/tests/subscription-schema.test.ts` (DB-SUB-*) drive the billing engine (`SubscriptionService.runDue`) directly with a `TestClock`; move time with the `at(date)` helper rather than waiting for the 15-minute job. Expected amounts and dates are worked by hand in comments. Cases every change to the engine must keep passing:
+
+1. Month-end anchors clamp and recover (31 Jan, 28 Feb, 31 Mar).
+2. Downtime catch-up raises each missed period once, at most 24 per run.
+3. Two engine runs at the same moment raise one invoice per period (unique index plus `FOR UPDATE SKIP LOCKED`).
+4. A failing period is recorded once in `last_error` and does not block other subscriptions.
+5. Proration is by days, rounded half-up per tax category, and only increases are charged now.
+6. Dunning: past due on the due date, payment requests on the retry days, the final action after the grace period, recovery when the invoice is paid.
+
+E2E-SUB-001 covers the screens: plan, subscription, first invoice, pause, resume and cancel at period end. Before go-live, on staging with jobs enabled, let a monthly test subscription run across a month end and confirm the invoice number, dates, email and payment link of each period.
+

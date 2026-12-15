@@ -27,6 +27,7 @@ import {
   Landmark,
   CreditCard,
   Globe,
+  Repeat,
 } from "lucide-react";
 
 /**
@@ -82,6 +83,7 @@ export const NAVIGATION: NavSection[] = [
       { label: t("nav.invoices"), href: "/invoices", icon: FileSpreadsheet, permission: "invoice:read" },
       { label: t("nav.payments"), href: "/payments", icon: Wallet, permission: "payment:read" },
       { label: t("nav.onlinePayments"), href: "/online-payments", icon: Globe, permission: "payment:read" },
+      { label: t("nav.subscriptions"), href: "/subscriptions", icon: Repeat, permission: "invoice:read" },
       { label: t("nav.creditNotes"), href: "/credit-notes", icon: FileMinus, permission: "credit_note:read" },
       { label: t("nav.receivables"), href: "/receivables", icon: Hourglass, permission: "receivable:read" },
     ],

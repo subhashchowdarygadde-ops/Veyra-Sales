@@ -6,6 +6,15 @@ All notable changes to VEYRA Sales. Format: [Keep a Changelog](https://keepachan
 
 ### Added
 
+- Recurring billing (Phase 5c, ADR-0008):
+  - Subscription plans.
+  - Subscriptions: trials, terms that renew or expire, pause and resume (optionally on a date), cancellation now or at the end of the period, and proration of mid-period increases. Decreases apply without a refund.
+  - Failed-payment follow-up: past due, payment request emails with a Pay link on a retry schedule, then a final action (none, pause or cancel).
+  - Recurring invoice schedules that repeat until an end date or a number of invoices.
+  - Invoices are raised in advance on each period's first day (organization timezone) by the background job or Bill now, once per period. They are issued and optionally emailed, or kept as drafts.
+  - Billing history and an append-only event log.
+  - Migration `0007_subscriptions`.
+  - Screens: Recurring billing (list, new, detail with actions and history) and Subscription plans.
 - Razorpay (Phase 5b, ADR-0007): organizations connect their own Razorpay account (key id, key secret and webhook secret, verified with Razorpay and stored encrypted); customers pay an invoice's balance through a Razorpay Payment Link (cards, UPI, netbanking and wallets as enabled on the seller's account); signed webhooks with duplicate protection by event id; settlement only from the link read back from Razorpay; expired and cancelled links; refunds through Razorpay; with Stripe also connected, INR invoices go to Razorpay and other currencies to Stripe. The Payment gateways settings screen connects either provider. A local Razorpay stand-in for API and browser tests.
 - Online payments (Phase 5a, ADR-0007): each organization connects its own Stripe account (secret or restricted key and webhook signing secret, verified with Stripe and stored encrypted with AES-256-GCM); customers pay an invoice's balance on Stripe's hosted checkout from the invoice link; staff can create payment links; signed webhooks (raw-body HMAC, 5-minute tolerance, several signatures while a secret is rolled) stored once per event id; invoices settled only from the checkout read back from Stripe, never from the browser redirect; declined cards, delayed bank debits and failed debits handled; amount differences and invoices settled another way recorded and flagged for review; webhook processing retried with backoff and quiet checkouts read back by the background job; refunds of online payments through Stripe with an Idempotency-Key; migration `0006_online_payments` with database guards against recording one gateway payment twice or reopening a settled checkout.
 - Screens: Payment gateways settings (connect, webhook URL and events, test, turn off), Pay now and the return status on the customer invoice page, Online payments list (needs review, being confirmed, check status, mark reviewed), online payments panel and payment link on the invoice, Refund to customer on online payments.
@@ -13,6 +22,9 @@ All notable changes to VEYRA Sales. Format: [Keep a Changelog](https://keepachan
 
 ### Changed
 
+- The general payment reminder schedule skips subscription invoices that follow their subscription's own payment requests.
+- The invoice service can create, preview and issue invoices inside another module's transaction, and records the system as the actor when the background job does it.
+- The browser test server raises the sign-in and sign-up rate limit (all tests share one IP); the limit itself is tested in the API suite (PLT).
 - Database schema tests revert to a named migration (`revertTo`) instead of counting steps.
 - Audit and outbox entries can be written by the system (verified webhooks, jobs) as well as users.
 

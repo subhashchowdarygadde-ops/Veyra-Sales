@@ -58,6 +58,8 @@ export default defineConfig({
         LOG_LEVEL: "warn",
         // Every test browser shares one IP; the per-IP limit is tested in the API suite.
         RATE_LIMIT_PER_MINUTE: "5000",
+        // Same for sign-up and sign-in (default 10 a minute); PLT tests the limit itself.
+        AUTH_RATE_LIMIT_PER_MINUTE: "200",
       },
     },
     {

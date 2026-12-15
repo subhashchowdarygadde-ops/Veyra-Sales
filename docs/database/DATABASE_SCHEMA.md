@@ -138,3 +138,16 @@ Reporting rule: amounts are never converted between currencies. Pipeline, receiv
 | Functions | `app_find_gateway_by_webhook(token)` (SECURITY DEFINER, returns only the tenant and gateway id of an active gateway) and `app_orgs_with_gateway_work(now, stale)` for the job. Execute granted to `veyra_app` only. |
 
 The down migration refuses while any gateway payment or refund exists.
+
+## 0007_subscriptions (Phase 5c, ADR-0008)
+
+| Table / change | Rules |
+|---|---|
+| `subscription_plans` | Name (unique per organization, case-insensitive), currency, `interval_unit` day/week/month/year and `interval_count` 1–36, `trial_days` 0–365, `items` (JSON lines: name, quantity, unit_price, tax_category_id, optional product, description, discount), `status` active/archived. |
+| `subscriptions` | `kind` schedule/subscription; `status` trialing, active, past_due, paused, cancelled, expired or completed. It also holds the customer, contact, owner (record scope), plan, currency, `items` and `pending_items` (lines from the next period), frequency, start and end dates, `max_occurrences`, `trial_end`, the billing calendar (`billing_anchor`, `period_index`, `next_billing_date`, current period), `occurrences`, the term (`term_periods`, `auto_renew`, `term_end`, `renewals`), invoice options (`auto_issue`, `auto_email`, `email_to`, `payment_terms_days`), failed-payment settings (`dunning_retry_days`, `dunning_final_action`, `past_due_since`), pause (`paused_at`, `resume_on`), cancellation (`cancel_at_period_end`, `cancel_reason`, `ended_at`) and `last_error`. Checks: a schedule has no plan, trial, term, pending lines or contract-only states; each state has its fields (paused needs `paused_at`, past_due needs `past_due_since`, ended needs `ended_at`, and a live subscription needs a next billing date); emailing needs automatic issuing. Trigger: an ended subscription stays ended; kind, customer and currency never change; `occurrences` never decreases. |
+| `subscription_invoices` | Each generated invoice, `kind` period/proration, with the period it covers. Unique per (subscription, period start) for period invoices, and per invoice. |
+| `subscription_dunning` | One row per payment request (invoice, attempt), unique per invoice and attempt, with the queued email. |
+| `subscription_events` | Lifecycle history (append-only by trigger, and the app role has no UPDATE or DELETE), with the actor (user or system). |
+| Functions | `app_orgs_with_subscription_work()` (SECURITY DEFINER) lists organizations with live subscriptions for the job. |
+
+All five tables have forced RLS. The down migration refuses once any subscription invoice exists.
