@@ -17,14 +17,14 @@ VEYRA Sales takes Indian B2B businesses from lead to deal to GST-correct quotati
 
 ## Repository layout
 
-| Path | What lives there |
-|---|---|
-| `apps/api` | HTTP API (Fastify, TypeScript), organised by business module |
-| `apps/web` | Web app (Next.js) |
-| `packages/money` | Decimal money, document calculation engine, GST component resolution |
-| `packages/contracts` | Shared request/response schemas (Zod) |
-| `database` | SQL migrations, RLS policies, database tests |
-| `docs` | Product, architecture, finance, security, testing and onboarding documentation |
+| Path                 | What lives there                                                               |
+| -------------------- | ------------------------------------------------------------------------------ |
+| `apps/api`           | HTTP API (Fastify, TypeScript), organised by business module                   |
+| `apps/web`           | Web app (Next.js)                                                              |
+| `packages/money`     | Decimal money, document calculation engine, GST component resolution           |
+| `packages/contracts` | Shared request/response schemas (Zod)                                          |
+| `database`           | SQL migrations, RLS policies, database tests                                   |
+| `docs`               | Product, architecture, finance, security, testing and onboarding documentation |
 
 ## Quick start
 

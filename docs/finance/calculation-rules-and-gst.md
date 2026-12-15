@@ -91,6 +91,13 @@ supplier name/address/GSTIN; consecutive serial number unique per financial year
 
 HSN digits **[Verify]**: 4 digits for AATO up to ₹5 crore, 6 digits above ₹5 crore (B2B). Enforced as a configurable validation rule per organization.
 
+### 6a. How invoices apply this (implemented in Phase 4)
+
+- Supplier, customer, place of supply, HSN/SAC, rates and amounts are snapshotted on the invoice and never change after issue. The PDF prints all of them, the reverse-charge indicator, amount in words, and an authorised-signatory block.
+- An unregistered supplier's invoice is titled "INVOICE" with no tax; a registered supplier's is "TAX INVOICE".
+- Rule 46(e) **[Verify]**: issuing to an unregistered customer for ₹50,000 or more is refused unless the customer's address and state are on the invoice.
+- Not implemented: e-invoice IRN and QR code, e-way bill, delivery address different from billing on the PDF.
+
 ## 7. Invoice numbering
 
 - `invoice_sequences(org_id, gstin_registration_id, document_type, financial_year, prefix, next_value, padding)`.
@@ -98,6 +105,8 @@ HSN digits **[Verify]**: 4 digits for AATO up to ₹5 crore, 6 digits above ₹5
 - Financial year: 1 April – 31 March. New series each FY by default. Credit notes and debit notes have their own series.
 - Rendered length validated ≤ 16 characters.
 - Concurrency test: N parallel issues must produce N distinct, gap-free numbers.
+
+**As implemented (Phase 4):** `record_sequences` rows keyed by organization, kind (`invoice`, `credit_note`, `receipt`) and financial year (or `all` when numbering never resets); the row lock taken by the upsert serialises issuers; `invoices_number_uniq` is the final guard (BIL-CON-001). Prefix and first number come from billing settings; padding is five digits; the rendered number is checked to be ≤ 16 characters. An invoice may not be dated in the future or before the latest issued invoice in its series, so numbers and dates stay in the same order. One series per organization: organizations with several GSTINs share it (limitation).
 
 ## 8. Document lifecycles
 
@@ -112,6 +121,13 @@ Issued invoices are immutable for all financial fields and snapshots (customer n
 
 **Credit note:** Draft → Issued → (Partially Applied) → Applied | Refunded. References original invoice(s). Its tax is computed with the same engine and the same place of supply as the original. Under CGST s.34 credit notes for a financial year must be issued by the earlier of 30 November of the following FY or the annual return date **[Verify]**; the UI warns and blocks after the configured cut-off.
 
+### 8a. Credit notes as implemented (Phase 4)
+
+- A credit note refers to one issued invoice and uses its place of supply, supply type and each line's original rates.
+- Lines are credited by taxable amount or by quantity. Tax on a partial credit is computed with the same engine. When a credit takes everything still left on a line, its tax is the original line tax minus tax already credited, so a full series of credit notes reverses the invoice exactly (FIN-040…043, including tax-inclusive invoices and round-off).
+- Draft → Issued (numbered `CN/…`, applied to the invoice by default, any excess stays as credit) → Void (only while nothing is applied or refunded). Remaining credit can be applied to other invoices of the customer or refunded.
+- The s.34 time limit is **not enforced yet [Verify]**. Debit notes are deferred.
+
 ## 9. Payments and allocation
 
 - `payments` record money received (method, date, amount, reference, gateway refs, status).
@@ -121,17 +137,25 @@ Issued invoices are immutable for all financial fields and snapshots (customer n
 - Reversal creates a reversing entry, never deletes; allocations are reversed with audit.
 - Online payments only become `succeeded` on a verified signed webhook or server-side status fetch; webhook events are deduplicated by provider event id.
 
+As implemented (Phase 4): the overpayment default is "keep as credit"; refunds and reversals are explicit ledger rows; allocations lock the invoices in id order so concurrent payments cannot deadlock or over-settle (BIL-CON-001). Online payments are Phase 5.
+
+### 9a. Receivables, statements and reminders
+
+- Ageing is computed as of any date from ledger dates (allocations, credit applications, reversals, voids, refunds), not from cached balances. Buckets: not yet due, 1–30, 31–60, 61–90, over 90 days past due. Unused customer credit is shown separately and netted in "net receivable".
+- Statement: opening balance at the start date, then invoices (debit) and payments, credit notes and refunds (credit) with a running balance. Closing balance = unpaid invoices − unused credit.
+- Reminders: offsets in days from the due date (default −3, 1, 7, 15, 30). A daily run sends at most the latest due step per invoice, skips steps on or before the issue date, and a unique index stops a step being sent twice. Each email carries a new customer link.
+
 ## 10. Statutory checklist before claiming compliance
 
 | Item | Status |
 |---|---|
-| Rule 46 fields on invoice and PDF | Planned |
-| FY-unique numbering ≤16 chars, separate CN/DN series | Planned |
+| Rule 46 fields on invoice and PDF | Implemented (except IRN/QR); needs CA review |
+| FY-unique numbering ≤16 chars, separate CN/DN series | Implemented for invoices and credit notes; debit notes deferred |
 | Place-of-supply rules reviewed by a CA | Not started |
 | Current rate slabs seeded from CBIC notifications | Not started |
 | E-invoice (IRN) via a GSP/IRP API, 30-day reporting window for AATO ≥ ₹10 crore | P2, needs GSP selection and credentials |
 | E-way bill | P2 / out of v1 unless goods-heavy customers |
-| Credit-note time limit (s.34) | Planned |
+| Credit-note time limit (s.34) | Not enforced yet |
 | Review by a practising Chartered Accountant | Not started |
 
 ## Sources

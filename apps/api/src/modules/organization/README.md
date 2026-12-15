@@ -7,4 +7,4 @@ Tenants and who can do what inside them.
 - **Business rules:** `domain/default-roles.ts` (system roles), `application/authorization.ts` (grants, scopes), owner protections in `application/member-service.ts`.
 - **Events:** `organization.created`, `organization.member_added`.
 - **Depends on:** identity (user creation, sessions), money (GSTIN validation).
-- **Tests:** apps/api/test/platform.test.ts (ORG-*, MEM-*, AUTHZ-*, TEN-*).
+- **Tests:** apps/api/test/platform.test.ts (ORG-_, MEM-_, AUTHZ-_, TEN-_).

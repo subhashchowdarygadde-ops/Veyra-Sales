@@ -30,7 +30,7 @@ Scope, modules, journeys, priorities and open decisions are defined in `docs/BLU
 | PR-2.5 | Pipelines | Default "New Business" pipeline; one won and one lost stage; stages with deals cannot be removed; managed by `pipeline:manage` | Verified (CRM-PIPE-001…003) |
 | PR-2.6 | Deals | Company required; contact must belong to it; decimal values only; won needs value > 0; lost needs reason; history and events on every move; board totals | Verified (CRM-DL-001…003, E2E-004) |
 | PR-2.7 | Activities and notes | Always linked to a record; today/overdue/upcoming in org timezone; completing a call stamps last contact | Verified (CRM-ACT-001, 002) |
-| PR-2.8 | Customer 360 | Contacts, deals with totals, timeline; billing shown as not yet available rather than zeros | Verified (CRM-360-001) |
+| PR-2.8 | Customer 360 | Contacts, deals with totals, timeline; billing figures from the billing module (outstanding, overdue, credit, invoices) | Verified (CRM-360-001, BIL-REC-001, E2E-006) |
 | PR-2.9 | Record visibility | Reps own, managers team, owners all; out-of-scope ids return 404; assignment limited to scope | Verified (CRM-VIS-001) |
 | PR-2.10 | Import / export | CSV import with dry run, row errors and duplicate skipping; CSV export of visible records with formula protection | Verified (CRM-CSV-001…003) |
 
@@ -46,6 +46,24 @@ Scope, modules, journeys, priorities and open decisions are defined in `docs/BLU
 | PR-3.6 | Statuses | draft/sent/accepted/rejected/expired/cancelled; expired derived from validity | Verified (SAL-Q-002) |
 | PR-3.7 | PDF | Generated from the version snapshot; Indian formatting and amount in words | Verified (SAL-Q-006) |
 | PR-3.8 | Customer acceptance (scenario 2) | Customer link to view, download, accept or reject; full history | Verified (SAL-Q-001, E2E-005) |
-| PR-3.9 | Email sharing | Email queued with the link | Implemented: queued only, delivery needs a mail provider |
-| PR-3.10 | Sales orders (scenario 3 to the order) | From accepted quotations only, one live order per quotation, statuses and history | Verified (SAL-SO-001, 002); invoice step in Phase 4 |
+| PR-3.9 | Email sharing | Email queued with the link | Verified: delivered over SMTP by the email worker (BIL-EMAIL-001) |
+| PR-3.10 | Sales orders (scenario 3 to the order) | From accepted quotations only, one live order per quotation, statuses and history | Verified (SAL-SO-001, 002); invoice step BIL-INV-001, E2E-006 |
 | PR-3.11 | Sales reporting | Funnel, win rate, orders, top products, by salesperson | Verified (SAL-RPT-001) |
+
+## Phase 4: Billing
+
+| ID | Requirement | Acceptance criteria | Status |
+|---|---|---|---|
+| PR-4.1 | Invoices (scenario 3) | Draft entered directly or from a sales order or accepted quotation with identical values, customer details, taxes and references; one live invoice per order or quotation | Verified (BIL-INV-001, E2E-006) |
+| PR-4.2 | Numbering | Allocated only at issue; per financial year (or continuous); ≤16 characters; configurable prefix and first number; consecutive under concurrency | Verified (BIL-INV-002, BIL-CON-001, DB-BIL-002) |
+| PR-4.3 | Issue rules | Not future-dated; not before the latest issued invoice in the series; Rule 46(e) address for unregistered ≥ ₹50,000 [Verify]; immutable once issued | Verified (BIL-INV-002, DB-BIL-003) |
+| PR-4.4 | Void and replacement | Only with no payments, credits or issued credit notes; reason required; number stays used; replacement draft links back | Verified (BIL-INV-003) |
+| PR-4.5 | Payments (scenario 4) | Methods bank transfer/UPI/cheque/cash/card/other; allocation across invoices; partial and full settlement; overpayment kept as credit; refund; reversal reopens invoices; idempotent | Verified (BIL-PAY-001…003, E2E-006) |
+| PR-4.6 | Overdue and reminders (scenario 5) | Overdue derived from due date and balance in the org timezone; scheduled reminders at configured offsets, never duplicated; manual reminder | Verified (BIL-OVD-001, E2E-006) |
+| PR-4.7 | Credit notes (scenario 6) | Against one invoice at its rates; partial by amount or quantity; exact tax reversal; applied to the invoice or other invoices; refund; void only if unused | Verified (BIL-CN-001, 002, FIN-040…043, E2E-006) |
+| PR-4.8 | Receivables | Ageing as of a date by customer and invoice (CSV); statement with opening/closing balances (CSV, PDF); Customer 360 summary | Verified (BIL-REC-001, E2E-006) |
+| PR-4.9 | Customer invoice link (scenario 9, invoice part) | View, PDF, payments and credits without sign-in; only that invoice; revocable; expires | Verified (BIL-SEC-002, DB-BIL-005, E2E-006) |
+| PR-4.10 | Access (scenarios 7, 8) | Own/team/all on invoices; billing roles enforced; other organizations see nothing | Verified (BIL-SEC-001, DB-BIL-001, 004) |
+| PR-4.11 | Concurrency (scenario 10) | Parallel issues get distinct consecutive numbers; parallel payments never over-settle | Verified (BIL-CON-001) |
+| PR-4.12 | Email delivery | Queued emails sent over SMTP with retry and backoff | Verified (BIL-EMAIL-001) |
+| PR-4.13 | Debit notes | Increase an issued invoice | Deferred (documented limitation; void and replace, or a new invoice, meanwhile) |

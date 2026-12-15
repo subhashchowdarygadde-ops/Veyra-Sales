@@ -120,8 +120,10 @@ test("E2E-006 scenarios 3 to 6 in the browser: order -> invoice -> issue -> part
   await expect(
     page.getByText(/^Issued as INV\/\d{2}-\d{2}\/\d{5}\. The email to .* is queued\.$/),
   ).toBeVisible();
-  const number = (await page.getByRole("heading", { level: 1 }).textContent())!;
-  expect(number).toMatch(/^INV\/\d{2}-\d{2}\/\d{5}$/);
+  // The page reloads the issued invoice after the notice appears; wait for the number in the heading.
+  const heading = page.getByRole("heading", { level: 1 });
+  await expect(heading).toHaveText(/^INV\/\d{2}-\d{2}\/\d{5}$/);
+  const number = (await heading.textContent())!;
   await expect(page.getByText("Unpaid", { exact: true })).toBeVisible();
   await expect(page.getByTestId("balance-due")).toHaveText("₹94,400.00");
   await expect(page.getByRole("list", { name: "Invoice history" }).getByText("Emailed")).toBeVisible();
