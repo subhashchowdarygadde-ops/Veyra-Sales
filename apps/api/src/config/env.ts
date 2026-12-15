@@ -28,6 +28,14 @@ const EnvSchema = z.object({
     .transform((v) => v === "true"),
   /** Hour of the day (in UTC) to run scheduled payment reminders. 3:30 UTC = 9:00 IST. */
   REMINDER_HOUR_UTC: z.coerce.number().int().min(0).max(23).default(3),
+  /** 32 random bytes, base64. Encrypts payment gateway keys at rest. Required to connect a gateway. */
+  GATEWAY_SECRETS_KEY: z.string().optional(),
+  /** Gateway API base URLs. Overridden only in tests, which run a local stand-in for the gateway. */
+  STRIPE_API_BASE: z.string().url().default("https://api.stripe.com"),
+  RAZORPAY_API_BASE: z.string().url().default("https://api.razorpay.com"),
+  GATEWAY_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),
+  /** Run webhook retries and checkout status checks every this many seconds (with JOBS_ENABLED). */
+  GATEWAY_JOB_INTERVAL_SECONDS: z.coerce.number().int().positive().default(120),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 });
 
@@ -44,6 +52,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   if (parsed.data.EMAIL_TRANSPORT === "smtp" && !parsed.data.SMTP_URL) {
     throw new Error("SMTP_URL is required when EMAIL_TRANSPORT=smtp");
+  }
+  if (
+    parsed.data.GATEWAY_SECRETS_KEY &&
+    Buffer.from(parsed.data.GATEWAY_SECRETS_KEY, "base64").length !== 32
+  ) {
+    throw new Error("GATEWAY_SECRETS_KEY must be 32 bytes, base64-encoded");
+  }
+  if (
+    parsed.data.NODE_ENV === "production" &&
+    (parsed.data.STRIPE_API_BASE !== "https://api.stripe.com" ||
+      parsed.data.RAZORPAY_API_BASE !== "https://api.razorpay.com")
+  ) {
+    throw new Error("Gateway API base URLs cannot be overridden in production");
   }
   return parsed.data;
 }

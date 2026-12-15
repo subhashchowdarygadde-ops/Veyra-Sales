@@ -33,12 +33,13 @@ flowchart LR
 | identity | users, sessions | `AuthProvider`, `LocalAuthProvider`, `IdentityService`, `identityRoutes` |
 | organization | organizations, organization_members, roles, role_permissions, member_roles, invitations, teams, team_members, gst_registrations | services, `loadGrants`, `visibleOwnerIds`, `organizationRoutes` |
 | audit | (reads audit_logs) | `auditRoutes` |
+| gateway (Phase 5a) | payment_gateways, online_payment_attempts, gateway_events | `GatewayService`, `OnlinePaymentService`, `StripeAdapter`, `gatewayRoutes`, `webhookRoutes` |
 
 Shared infrastructure: `audit_logs` (append-only), `outbox_events`, `idempotency_keys` (used from Phase 4 for money-moving endpoints).
 
 ## Key decisions
 
-- ADR-0001 modular monolith · ADR-0002 stack (Fastify, node-postgres, SQL migrations) · ADR-0003 RLS tenant isolation · ADR-0004 money and immutable documents · ADR-0005 outbox.
+- ADR-0001 modular monolith · ADR-0002 stack (Fastify, node-postgres, SQL migrations) · ADR-0003 RLS tenant isolation · ADR-0004 money and immutable documents · ADR-0005 outbox · ADR-0006 global-first · ADR-0007 online payments through the seller's own gateway account.
 
 ## Ecosystem readiness
 

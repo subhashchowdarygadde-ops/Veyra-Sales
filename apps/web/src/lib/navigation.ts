@@ -25,6 +25,8 @@ import {
   Hourglass,
   Wallet,
   Landmark,
+  CreditCard,
+  Globe,
 } from "lucide-react";
 
 /**
@@ -79,6 +81,7 @@ export const NAVIGATION: NavSection[] = [
     items: [
       { label: t("nav.invoices"), href: "/invoices", icon: FileSpreadsheet, permission: "invoice:read" },
       { label: t("nav.payments"), href: "/payments", icon: Wallet, permission: "payment:read" },
+      { label: t("nav.onlinePayments"), href: "/online-payments", icon: Globe, permission: "payment:read" },
       { label: t("nav.creditNotes"), href: "/credit-notes", icon: FileMinus, permission: "credit_note:read" },
       { label: t("nav.receivables"), href: "/receivables", icon: Hourglass, permission: "receivable:read" },
     ],
@@ -111,6 +114,12 @@ export const NAVIGATION: NavSection[] = [
         label: t("nav.billingSettings"),
         href: "/settings/billing",
         icon: Landmark,
+        permission: "billing_settings:manage",
+      },
+      {
+        label: t("nav.paymentGateways"),
+        href: "/settings/online-payments",
+        icon: CreditCard,
         permission: "billing_settings:manage",
       },
       { label: t("nav.users"), href: "/settings/members", icon: Users, permission: "member:read" },

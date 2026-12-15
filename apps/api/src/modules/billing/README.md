@@ -4,7 +4,7 @@ Invoices, payments received, credit notes, receivables (ageing and statements), 
 
 - Public API: `index.ts`. Depends on `sales` (document builder, PDF renderer, numbering) and `organization` (permissions); nothing depends on billing except `app.ts` and `jobs.ts`.
 - `invoice-service.ts`: drafts, from sales order or accepted quotation, issue (numbering, date and Rule 46(e) checks), send, remind, void, duplicate/replacement, customer link.
-- `payment-service.ts`: record (idempotent), allocate, reverse, refund. `allocateToInvoices` is shared with credit notes.
+- `payment-service.ts`: record (idempotent), allocate, reverse, refund. `allocateToInvoices` is shared with credit notes; `recordPaymentTx` is used by the gateway module to record verified online payments as the system.
 - `credit-note-service.ts`: creditable amounts per line, create, issue (applies to the invoice by default), apply, refund, void. Tax comes from `packages/money` `calculateCreditNote`.
 - `billing-common.ts`: `settleInvoice` recomputes an invoice's paid, credited, balance and status from the ledger in the same transaction; `lockInvoices` locks in id order.
 - `receivables-service.ts`: ageing and statements as of a date, from ledger dates.

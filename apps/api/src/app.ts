@@ -63,7 +63,16 @@ import {
   billingRoutes,
   seedBillingDefaults,
 } from "./modules/billing/index.js";
+import {
+  GatewayService,
+  OnlinePaymentService,
+  StripeAdapter,
+  gatewayRoutes,
+  webhookRoutes,
+  type Adapters,
+} from "./modules/gateway/index.js";
 import { systemClock, type Clock } from "./shared/clock.js";
+import { SecretBox } from "./shared/secrets.js";
 import type { Db } from "./shared/db.js";
 import { AppError } from "./shared/errors.js";
 import { CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE } from "./shared/http.js";
@@ -75,6 +84,21 @@ export interface AppDeps {
   clock?: Clock;
   /** Swap in a different identity provider (e.g. VEYRA Hub OIDC) without touching modules. */
   authProvider?: AuthProvider;
+  /** Payment gateway adapters; defaults to the real ones built from config. */
+  gatewayAdapters?: Adapters;
+}
+
+export function defaultGatewayAdapters(config: AppConfig): Adapters {
+  return { stripe: new StripeAdapter(config.STRIPE_API_BASE, config.GATEWAY_TIMEOUT_MS) };
+}
+
+export function onlinePaymentsFor(config: AppConfig, db: Db, clock: Clock, adapters?: Adapters) {
+  const box = config.GATEWAY_SECRETS_KEY ? new SecretBox(config.GATEWAY_SECRETS_KEY) : null;
+  const a = adapters ?? defaultGatewayAdapters(config);
+  return {
+    gateways: new GatewayService(db, clock, box, a, config.API_PUBLIC_URL),
+    online: new OnlinePaymentService(db, clock, box, a, config.WEB_PUBLIC_URL),
+  };
 }
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -84,6 +108,7 @@ export async function buildApp({
   db,
   clock = systemClock,
   authProvider,
+  gatewayAdapters,
 }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     logger:
@@ -267,6 +292,9 @@ export async function buildApp({
         settings: new BillingSettingsService(db),
         publicRateLimit: config.AUTH_RATE_LIMIT_PER_MINUTE,
       });
+      const online = onlinePaymentsFor(config, db, clock, gatewayAdapters);
+      await v1.register(gatewayRoutes, { ...online, publicRateLimit: config.AUTH_RATE_LIMIT_PER_MINUTE });
+      await v1.register(webhookRoutes, { online: online.online, rateLimit: config.RATE_LIMIT_PER_MINUTE });
       v1.get("/openapi.json", { schema: { hide: true } }, async () => app.swagger());
     },
     { prefix: "/api/v1" },

@@ -2,9 +2,9 @@ import { Decimal, financialYearOf } from "@veyra-sales/money";
 import type { Clock } from "../../../shared/clock.js";
 import { writeAudit } from "../../../shared/audit.js";
 import type { RequestContext } from "../../../shared/context.js";
-import { isUniqueViolation, withTenant, withoutTenant, type Db, type Tx } from "../../../shared/db.js";
+import { isUniqueViolation, withTenant, type Db, type Tx } from "../../../shared/db.js";
 import { AppError, conflict, notFound, validation } from "../../../shared/errors.js";
-import { hashToken, newId } from "../../../shared/ids.js";
+import { newId } from "../../../shared/ids.js";
 import { enqueueEvent } from "../../../shared/outbox.js";
 import { orgToday } from "../../catalogue/index.js";
 import {
@@ -45,6 +45,7 @@ import {
   numbering,
   billingEmailFor,
   createInvoiceShareLink,
+  findInvoiceShare,
   invalidTransition,
   loadBillingSettings,
   loadInvoice,
@@ -1105,16 +1106,8 @@ export class InvoiceService {
   }
 
   // ------------------------------------------------------------------ customer link (no sign-in)
-  private async resolveShare(token: string) {
-    const found = await withoutTenant(this.db, async (tx) => {
-      const { rows } = await tx.query<{ organization_id: string; invoice_id: string; expires_at: Date }>(
-        "SELECT * FROM app_find_invoice_share($1)",
-        [hashToken(token)],
-      );
-      return rows[0];
-    });
-    if (!found || found.expires_at < this.clock.now()) throw notFound("Invoice");
-    return { orgId: found.organization_id, invoiceId: found.invoice_id };
+  private resolveShare(token: string) {
+    return findInvoiceShare(this.db, this.clock.now(), token);
   }
 
   /** The customer's view: the issued snapshot, payment status and payments received. */

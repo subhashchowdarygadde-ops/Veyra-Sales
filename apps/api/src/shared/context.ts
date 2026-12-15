@@ -17,9 +17,22 @@ export interface Principal {
 /** Context for one tenant-scoped request, passed to application services. */
 export interface RequestContext {
   orgId: string;
+  /** Empty for system actors (gateway webhooks, background jobs). */
   userId: string;
+  /** Who is acting. Defaults to "user"; webhooks and jobs act as "system". */
+  actorType?: "user" | "system";
   memberId: string;
   requestId: string;
   ip: string | null;
   userAgent: string | null;
+}
+
+/** Context for work done by VEYRA Sales itself (verified gateway webhooks, background jobs). */
+export function systemContext(orgId: string, requestId: string): RequestContext {
+  return { orgId, userId: "", memberId: "", actorType: "system", requestId, ip: null, userAgent: null };
+}
+
+/** users.id of the actor, or null for system work. */
+export function actorUserId(ctx: Pick<RequestContext, "userId">): string | null {
+  return ctx.userId || null;
 }

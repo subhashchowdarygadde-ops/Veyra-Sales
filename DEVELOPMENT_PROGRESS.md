@@ -3,7 +3,7 @@
 Statuses: Not Started · Planned · In Progress · Implemented · Testing · Verified · Blocked
 "Verified" means tests were executed and passed. Test evidence: `docs/testing/TEST_REPORT.md`.
 
-Last updated: 16 Dec 2026 (Global foundation)
+Last updated: 16 Dec 2026 (Phase 5a)
 
 ## Phase 0: Discovery and blueprint: Implemented (awaiting product-owner review)
 
@@ -96,10 +96,18 @@ Approved in the brief "VEYRA Sales: Global-first brief and change plan". Deliver
 
 Out of scope for the MVP: multiple legal entities, e-invoicing, automatic US tax lookup, exchange-rate feeds, non-English and right-to-left layouts, data residency outside Mumbai.
 
-## Phases 5–7
+## Phase 5: Advanced billing and payments: In Progress
+
+| Part                                                                                                                                                               | Status                                                                                  | Evidence                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| 5a Online payments with Stripe (gateway adapter, encrypted keys, hosted checkout, signed webhooks, duplicate protection, reconciliation, retries, gateway refunds) | Implemented; verified against a local Stripe stand-in, not yet against Stripe test mode | `apps/api/test/online-payments.test.ts` (14), E2E-PAY-001, ADR-0007 |
+| 5b Razorpay adapter                                                                                                                                                | Not Started                                                                             |                                                                     |
+| 5c Recurring invoice schedules and subscriptions                                                                                                                   | Not Started                                                                             |                                                                     |
+| 5d Customer portal                                                                                                                                                 | Not Started                                                                             | Single-invoice link exists since Phase 4                            |
+
+## Phases 6–7
 
 | Phase                                 | Status      |
 | ------------------------------------- | ----------- |
-| 5 Advanced billing and payments       | Not Started |
 | 6 Analytics and automation            | Not Started |
 | 7 Integration readiness and hardening | Not Started |

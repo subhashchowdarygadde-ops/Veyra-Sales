@@ -125,3 +125,16 @@ Replaces the India-specific columns with country-neutral ones. Every organizatio
 | Money precision | Money columns become `numeric` with up to 3 decimals (KWD, BHD, OMR, JOD). `app_currency_minor_units(code)` returns 3, 0 (JPY, KRW, VND) or 2, mirroring `packages/money/src/currency.ts`. The `app_scale_money` trigger on deals, quotation versions, sales orders, invoices, credit notes and payments pads amounts to the currency's scale (0 becomes 0.00) and refuses a value with more decimals than the currency allows instead of rounding it. |
 
 Reporting rule: amounts are never converted between currencies. Pipeline, receivables, statements and billing summaries return one total per currency.
+
+## 0006_online_payments (Phase 5a, ADR-0007)
+
+| Table / change | Rules |
+|---|---|
+| `payment_gateways` | One per provider per organization (`stripe`, `razorpay`). `mode` test/live (from the key), `status` active/disabled, `public_key` (not secret), `secret_key_enc` and `webhook_secret_enc` (AES-256-GCM ciphertext, bound to the organization), `secret_key_hint`, `webhook_path_token` (random, unique, routes webhooks to the tenant), `account_id` and `verified_at` from the gateway. Forced RLS. |
+| `online_payment_attempts` | One hosted checkout for one invoice: amount and currency (scale trigger), status `open → processing → succeeded / failed`, or `expired` / `cancelled`; gateway session and payment ids (session unique per provider); `amount_received` and `needs_review` + `review_reason` when the gateway's figures differ or the invoice was settled meanwhile; `payment_id` set exactly when succeeded. A settled attempt cannot change (trigger); amount, currency and invoice never change. |
+| `gateway_events` | Webhook inbox: one row per gateway event id (unique per organization and provider), full payload, `status` received/processed/ignored/failed, `attempts`, `next_attempt_at` for backoff. Payload and identity are immutable (trigger). |
+| `payments` | `gateway_id` + `provider_payment_id` (both or neither). Unique per gateway: one gateway payment is recorded once. |
+| `refunds` | `provider_refund_id`, unique per organization. |
+| Functions | `app_find_gateway_by_webhook(token)` (SECURITY DEFINER, returns only the tenant and gateway id of an active gateway) and `app_orgs_with_gateway_work(now, stale)` for the job. Execute granted to `veyra_app` only. |
+
+The down migration refuses while any gateway payment or refund exists.

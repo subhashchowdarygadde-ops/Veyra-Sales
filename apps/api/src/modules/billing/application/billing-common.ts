@@ -7,7 +7,7 @@ import {
   settlementStatus,
   type InvoiceStatus,
 } from "@veyra-sales/money";
-import type { Tx } from "../../../shared/db.js";
+import { withoutTenant, type Db, type Tx } from "../../../shared/db.js";
 import { AppError, notFound, validation } from "../../../shared/errors.js";
 import { hashToken, newId, newToken } from "../../../shared/ids.js";
 import { loadItems } from "../../sales/index.js";
@@ -219,6 +219,19 @@ export async function createInvoiceShareLink(
     [newId(), orgId, invoiceId, hashToken(token), expires, now, userId],
   );
   return { token, expires_at: expires };
+}
+
+/** Resolve a customer invoice link (no sign-in) to its organization and invoice, or 404. */
+export async function findInvoiceShare(db: Db, now: Date, token: string) {
+  const found = await withoutTenant(db, async (tx) => {
+    const { rows } = await tx.query<{ organization_id: string; invoice_id: string; expires_at: Date }>(
+      "SELECT * FROM app_find_invoice_share($1)",
+      [hashToken(token)],
+    );
+    return rows[0];
+  });
+  if (!found || found.expires_at < now) throw notFound("Invoice");
+  return { orgId: found.organization_id, invoiceId: found.invoice_id };
 }
 
 export function publicInvoiceUrl(webPublicUrl: string, token: string) {

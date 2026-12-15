@@ -14,7 +14,15 @@ export interface AuditEntry {
   reason?: string | null;
 }
 
-const SENSITIVE_KEYS = new Set(["password", "password_hash", "token", "token_hash", "secret"]);
+const SENSITIVE_KEYS = new Set([
+  "password",
+  "password_hash",
+  "token",
+  "token_hash",
+  "secret",
+  "secret_key",
+  "webhook_secret",
+]);
 
 function mask(changes: AuditEntry["changes"]): AuditEntry["changes"] {
   if (!changes) return null;
@@ -30,11 +38,11 @@ export async function writeAudit(
 ) {
   await tx.query(
     `INSERT INTO audit_logs (id, organization_id, actor_type, actor_id, action, entity_type, entity_id, changes, reason, request_id, ip, user_agent)
-     VALUES ($1, $2, 'user', $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+     VALUES ($1, $2, $12, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
     [
       newId(),
       ctx.orgId,
-      ctx.userId,
+      ctx.userId || null,
       entry.action,
       entry.entityType,
       entry.entityId,
@@ -43,6 +51,7 @@ export async function writeAudit(
       ctx.requestId,
       ctx.ip,
       ctx.userAgent,
+      ctx.actorType ?? "user",
     ],
   );
 }

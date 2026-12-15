@@ -13,12 +13,13 @@ import { Alert, Badge, Button, KeyValue, Loading, PageHeader, Panel, Table } fro
 import { crmStyles as s } from "@/components/crm/common";
 import { salesStyles as ss } from "@/components/sales/document-view";
 import { AllocateDialog, ReasonDialog, RefundDialog, numCell } from "@/components/billing/billing";
+import { GatewayRefundDialog } from "@/components/billing/online";
 
 export default function PaymentPage() {
   const { id } = useParams<{ id: string }>();
   const { can } = useSession();
   const pay = useResource<PaymentDetail>(`/payments/${id}`);
-  const [modal, setModal] = useState<null | "allocate" | "reverse" | "refund">(null);
+  const [modal, setModal] = useState<null | "allocate" | "reverse" | "refund" | "gateway-refund">(null);
   const [notice, setNotice] = useState<string | null>(null);
   const { run, busy, error } = useSubmit();
 
@@ -48,7 +49,10 @@ export default function PaymentPage() {
                 Apply to invoices
               </Button>
             ) : null}
-            {live && !isZero(p.unallocated) && can("payment:reverse") ? (
+            {live && !isZero(p.unallocated) && can("payment:reverse") && p.gateway_id ? (
+              <Button onClick={() => setModal("gateway-refund")}>Refund to customer</Button>
+            ) : null}
+            {live && !isZero(p.unallocated) && can("payment:reverse") && !p.gateway_id ? (
               <Button onClick={() => setModal("refund")}>Record refund</Button>
             ) : null}
             {live && can("payment:reverse") ? (
@@ -132,7 +136,12 @@ export default function PaymentPage() {
                   </Link>,
                 ],
                 ["Date received", formatDate(p.payment_date)],
-                ["Method", methodLabel(p.method)],
+                [
+                  "Method",
+                  p.gateway_provider
+                    ? `${methodLabel(p.method)} (${p.gateway_provider === "razorpay" ? "Razorpay" : "Stripe"})`
+                    : methodLabel(p.method),
+                ],
                 ["Reference", p.reference],
                 ["Amount", formatMoney(p.amount, p.currency)],
                 ["Applied", formatMoney(p.amount_allocated, p.currency)],
@@ -179,6 +188,21 @@ export default function PaymentPage() {
         available={p.unallocated}
         currency={p.currency}
       />
+      {p.gateway_id ? (
+        <GatewayRefundDialog
+          open={modal === "gateway-refund"}
+          onClose={() => setModal(null)}
+          onDone={(status) =>
+            done(
+              status === "pending" ? "Refund sent; the gateway is still processing it." : "Refund completed.",
+            )
+          }
+          paymentId={p.id}
+          available={p.unallocated}
+          currency={p.currency}
+          providerLabel={p.gateway_provider === "razorpay" ? "Razorpay" : "Stripe"}
+        />
+      ) : null}
       <ReasonDialog
         open={modal === "reverse"}
         title={`Reverse ${p.number}`}

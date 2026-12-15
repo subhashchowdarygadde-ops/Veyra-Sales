@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { beforeAll, describe, expect, it } from "vitest";
 import { migrateDown, migrateUp } from "../scripts/migrator.js";
-import { asTenant, freshDatabase, seedOrg } from "./helpers.js";
+import { asTenant, freshDatabase, revertTo, seedOrg } from "./helpers.js";
 
 /**
  * Migration 0005 (global foundation): India data is carried into the regime-neutral model without
@@ -21,7 +21,7 @@ const ids = {
 
 beforeAll(async () => {
   urls = await freshDatabase("veyra_sales_globaltest");
-  await migrateDown({ ownerUrl: urls.owner, log: () => {} }); // back to 0004
+  await revertTo(urls.owner, "0004_billing");
   india = await seedOrg(urls.app, "global-india");
   await asTenant(urls.app, india.orgId, async (c) => {
     const co = (id: string, name: string, extra: string, values: unknown[]) =>
@@ -198,6 +198,7 @@ describe("global foundation schema (0005)", () => {
         "UPDATE organizations SET country = 'GB', tax_regime = 'vat', locale = 'en-GB', default_currency = 'GBP', timezone = 'Europe/London'",
       ),
     );
+    expect(await migrateDown({ ownerUrl: urls.owner, log: () => {} })).toBe("0006_online_payments");
     await expect(migrateDown({ ownerUrl: urls.owner, log: () => {} })).rejects.toThrow(
       /cannot be reverted: non-India data exists/,
     );

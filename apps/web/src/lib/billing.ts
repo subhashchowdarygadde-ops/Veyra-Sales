@@ -113,6 +113,10 @@ export interface Payment {
   reversal_reason: string | null;
   created_at: string;
   recorded_by: string | null;
+  /** Set when a payment gateway collected the money (online checkout). */
+  gateway_id: string | null;
+  gateway_provider: "stripe" | "razorpay" | null;
+  provider_payment_id: string | null;
 }
 
 export interface Refund {

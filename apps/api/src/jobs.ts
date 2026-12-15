@@ -1,5 +1,6 @@
 import type { FastifyBaseLogger } from "fastify";
 import type { AppConfig } from "./config/env.js";
+import { onlinePaymentsFor } from "./app.js";
 import { ReminderService } from "./modules/billing/index.js";
 import type { Clock } from "./shared/clock.js";
 import type { Db } from "./shared/db.js";
@@ -42,6 +43,20 @@ export function startBackgroundJobs(config: AppConfig, db: Db, clock: Clock, log
         .then((r) => log.info(r, "payment reminders"))
         .catch((err) => log.error({ err }, "payment reminders failed"));
     }, 5 * 60_000),
+  );
+  // Online payments: retry webhook events that failed and read back checkouts with no news.
+  const { online } = onlinePaymentsFor(config, db, clock);
+  let gatewayRunning = false;
+  timers.push(
+    setInterval(() => {
+      if (gatewayRunning) return;
+      gatewayRunning = true;
+      online
+        .runPending()
+        .then((r) => r.events + r.checkouts + r.errors > 0 && log.info(r, "online payments"))
+        .catch((err) => log.error({ err }, "online payments job failed"))
+        .finally(() => (gatewayRunning = false));
+    }, config.GATEWAY_JOB_INTERVAL_SECONDS * 1000),
   );
   return () => timers.forEach(clearInterval);
 }

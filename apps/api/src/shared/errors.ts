@@ -12,6 +12,9 @@ export type ErrorCode =
   | "idempotency_mismatch"
   | "rate_limited"
   | "csrf_failed"
+  | "invalid_signature"
+  | "gateway_not_configured"
+  | "gateway_unavailable"
   | "internal_error";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -24,6 +27,9 @@ const STATUS: Record<ErrorCode, number> = {
   idempotency_mismatch: 422,
   rate_limited: 429,
   csrf_failed: 403,
+  invalid_signature: 400,
+  gateway_not_configured: 409,
+  gateway_unavailable: 502,
   internal_error: 500,
 };
 
