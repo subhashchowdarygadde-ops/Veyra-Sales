@@ -388,6 +388,7 @@ describe("quotations (SAL-Q)", () => {
       notes: "Delivery in 2 weeks",
     });
     expect(view.items[0]).not.toHaveProperty("tax_category_id");
+    expect(view.supply_type).toBe("regular");
     const pdf = await anon.get(`/public/quotations/${token}/pdf`);
     expect(pdf.headers["content-type"]).toBe("application/pdf");
     env.clock.advance(60_000);
@@ -703,6 +704,48 @@ describe("quotations (SAL-Q)", () => {
     expect(amountInWords("12345678.05")).toBe(
       "Rupees One Crore Twenty Three Lakh Forty Five Thousand Six Hundred Seventy Eight and Five Paise Only",
     );
+  });
+});
+
+describe("quotation preview (SAL-Q-007)", () => {
+  it("SAL-Q-007 previews totals with the same engine as saving, without creating anything", async () => {
+    const o = await newOrg();
+    const customer = await company(o, { gst_treatment: "registered", gstin: gstin("27", "AABCQ1234E") });
+    const items = [
+      {
+        name: "Licence",
+        quantity: "3",
+        unit_price: "333.33",
+        tax_category_id: await taxCategory(o, "GST 18%"),
+      },
+    ];
+    const preview = await o.client.post("/quotations/preview", {
+      company_id: customer.id,
+      document_discount: { type: "percent", value: "5" },
+      items,
+    });
+    expectStatus(preview, 200);
+    const p = body(preview).data;
+    expect([p.place_of_supply, p.supply_type, p.supplier_registered]).toEqual(["27", "regular", true]);
+    expect(body(await o.client.get("/quotations")).data).toEqual([]);
+    const saved = await quote(o, {
+      company_id: customer.id,
+      document_discount: { type: "percent", value: "5" },
+      items,
+    });
+    expect([
+      saved.current.taxable_total,
+      saved.current.tax_total,
+      saved.current.round_off,
+      saved.current.grand_total,
+    ]).toEqual([p.totals.taxableTotal, p.totals.taxTotal, p.totals.roundOff, p.totals.grandTotal]);
+    expect(p.totals.taxableTotal).toBe("949.99"); // 999.99 less 5% (50.00)
+    const bad = await o.client.post("/quotations/preview", {
+      company_id: customer.id,
+      items: [{ name: "x", quantity: "1" }],
+    });
+    expect(bad.statusCode).toBe(422);
+    expect(body(bad).error!.details[0]!.field).toBe("items.0.unit_price");
   });
 });
 

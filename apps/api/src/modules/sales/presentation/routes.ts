@@ -160,6 +160,19 @@ export const salesRoutes: FastifyPluginAsync<SalesRouteDeps> = async (app, deps)
       return ok(req, await deps.quotations.create(requireTenant(req), req.body));
     },
   );
+  r.post(
+    "/quotations/preview",
+    {
+      schema: {
+        tags,
+        body: z
+          .object({ ...QuotationFields, company_id: Id, items: z.array(LineFields).min(1).max(200) })
+          .omit({ deal_id: true, owner_member_id: true })
+          .strict(),
+      },
+    },
+    async (req) => ok(req, await deps.quotations.preview(requireTenant(req), req.body)),
+  );
   r.get("/quotations/:id", { schema: { tags, params: IdParams } }, async (req) =>
     ok(req, await deps.quotations.get(requireTenant(req), req.params.id)),
   );

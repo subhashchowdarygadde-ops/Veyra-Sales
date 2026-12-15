@@ -127,7 +127,11 @@ describe("migrations (DB-MIG-001)", () => {
     expect(await migrateDown({ ownerUrl: fresh.owner, log })).toBe("0002_crm");
     expect(await migrateDown({ ownerUrl: fresh.owner, log })).toBe("0001_platform");
     expect(await migrateDown({ ownerUrl: fresh.owner, log })).toBeNull();
-    expect(await migrateUp({ ownerUrl: fresh.owner, log })).toEqual(["0001_platform", "0002_crm", "0003_sales"]);
+    expect(await migrateUp({ ownerUrl: fresh.owner, log })).toEqual([
+      "0001_platform",
+      "0002_crm",
+      "0003_sales",
+    ]);
   });
 });
 

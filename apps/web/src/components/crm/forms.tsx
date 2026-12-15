@@ -15,6 +15,7 @@ import {
   type Pipeline,
 } from "@/lib/crm";
 import { fullName, fromLocalInput, toLocalInput } from "@/lib/format";
+import { useSession } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
 import { useSubmit } from "@/lib/use-submit";
 import { Actions, Alert, Button, Dialog, Field, Input, Row, Select, Textarea } from "@/components/ui";
@@ -315,6 +316,10 @@ export function CompanyDialog({
 }) {
   const [form, setForm] = useState<Record<string, string>>({});
   const { members } = useMembers();
+  const { can } = useSession();
+  const priceLists = useResource<{ id: string; name: string; archived_at: string | null }[]>(
+    open && can("product:read") ? "/price-lists" : null,
+  );
   const { busy, error, fieldErrors, run, duplicate } = useSubmit();
   useEffect(() => {
     if (!open) return;
@@ -335,6 +340,7 @@ export function CompanyDialog({
             description: company.description ?? "",
             tags: tagsToText(company.tags),
             owner_member_id: company.owner_member_id,
+            price_list_id: company.price_list_id ?? "",
           }
         : { gst_treatment: "unregistered", account_type: "prospect" },
     );
@@ -412,6 +418,25 @@ export function CompanyDialog({
             />
           </Field>
         </Row>
+        {priceLists.data?.length ? (
+          <Field
+            label="Price list"
+            htmlFor="co_price_list"
+            hint="Customer-specific prices for new quotation lines"
+            error={fieldErrors.price_list_id}
+          >
+            <Select id="co_price_list" value={form.price_list_id ?? ""} onChange={set("price_list_id")}>
+              <option value="">Standard selling prices</option>
+              {priceLists.data
+                .filter((l) => !l.archived_at || l.id === form.price_list_id)
+                .map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+            </Select>
+          </Field>
+        ) : null}
         <Row>
           <Field label="Owner" htmlFor="co_owner">
             <MemberSelect

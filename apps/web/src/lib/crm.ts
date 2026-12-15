@@ -52,6 +52,7 @@ export interface Company {
   payment_terms_days: number | null;
   credit_limit: string | null;
   description: string | null;
+  price_list_id: string | null;
   owner_member_id: string;
   archived_at: string | null;
   created_at: string;

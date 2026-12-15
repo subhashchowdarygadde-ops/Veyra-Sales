@@ -308,6 +308,28 @@ export class QuotationService {
     );
   }
 
+  /**
+   * Calculate a quotation without saving it (live totals in the builder). Runs the same builder,
+   * tax resolution and money engine as create, so the preview and the saved document agree.
+   */
+  async preview(ctx: RequestContext, input: QuotationInput & { company_id: string; items: LineDraft[] }) {
+    return withTenant(this.db, ctx.orgId, async (tx) => {
+      const grants = await loadGrants(tx, ctx.memberId);
+      grants.require("quotation:write");
+      const { settings, issueDate, validUntil } = await this.resolveDates(tx, ctx, input);
+      const built = await this.build(tx, input, issueDate, settings.round_off_to_rupee, input.items);
+      return {
+        issue_date: issueDate,
+        valid_until: validUntil,
+        supply_type: built.supply_type,
+        place_of_supply: built.place_of_supply,
+        supplier_registered: built.supplier.registered,
+        lines: built.lines.map((l, i) => ({ ...l, ...built.totals.lines[i]! })),
+        totals: built.totals,
+      };
+    });
+  }
+
   async create(ctx: RequestContext, raw: QuotationInput) {
     return withTenant(this.db, ctx.orgId, async (tx) => {
       const grants = await loadGrants(tx, ctx.memberId);
@@ -898,6 +920,7 @@ export class QuotationService {
         valid_until: v.valid_until,
         currency: v.currency,
         prices_include_tax: v.prices_include_tax,
+        supply_type: v.supply_type,
         place_of_supply: v.place_of_supply,
         supplier: v.supplier,
         customer: v.customer,

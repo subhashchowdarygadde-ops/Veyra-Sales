@@ -1,6 +1,13 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  BarChart3,
   Building2,
+  ClipboardCheck,
+  FileText,
+  Package,
+  Percent,
+  Settings2,
+  Tags,
   CalendarCheck,
   Contact,
   FileClock,
@@ -17,8 +24,7 @@ import {
 /**
  * Sidebar navigation. An item shows only when the user has its permission (UI convenience;
  * the API enforces access). Sections for modules that are not built yet are not shown, so the
- * product never presents dead links. Planned next: Sales documents (quotations, orders), Billing,
- * Analytics (docs/BLUEPRINT.md §6).
+ * product never presents dead links. Planned next: Billing and Analytics (docs/BLUEPRINT.md §6).
  */
 export interface NavItem {
   label: string;
@@ -49,7 +55,13 @@ export const NAVIGATION: NavSection[] = [
   },
   {
     title: "Sales",
-    items: [{ label: "Deals", href: "/deals", icon: KanbanSquare, permission: "deal:read" }],
+    items: [
+      { label: "Deals", href: "/deals", icon: KanbanSquare, permission: "deal:read" },
+      { label: "Quotations", href: "/quotations", icon: FileText, permission: "quotation:read" },
+      { label: "Sales orders", href: "/sales-orders", icon: ClipboardCheck, permission: "sales_order:read" },
+      { label: "Products", href: "/products", icon: Package, permission: "product:read" },
+      { label: "Sales report", href: "/reports/sales", icon: BarChart3, permission: "report:read" },
+    ],
   },
   {
     title: "Administration",
@@ -57,6 +69,9 @@ export const NAVIGATION: NavSection[] = [
       { label: "Organization", href: "/settings/organization", icon: Building2, permission: "org:read" },
       { label: "Pipelines", href: "/settings/pipelines", icon: Workflow, permission: "pipeline:manage" },
       { label: "GST registrations", href: "/settings/gst", icon: Receipt, permission: "org:read" },
+      { label: "Tax categories", href: "/settings/taxes", icon: Percent, permission: "product:read" },
+      { label: "Price lists", href: "/settings/price-lists", icon: Tags, permission: "product:read" },
+      { label: "Sales settings", href: "/settings/sales", icon: Settings2, permission: "org:read" },
       { label: "Users", href: "/settings/members", icon: Users, permission: "member:read" },
       { label: "Teams", href: "/settings/teams", icon: UserCog, permission: "team:read" },
       { label: "Roles & permissions", href: "/settings/roles", icon: Shield, permission: "role:read" },
