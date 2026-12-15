@@ -48,3 +48,22 @@ erDiagram
   organizations ||--o{ audit_logs : records
   organizations ||--o{ outbox_events : emits
 ```
+
+## 0002_crm
+
+All tables carry `organization_id`, forced RLS (`tenant_isolation` policy) and composite foreign keys `(organization_id, id)`, so a record can never point at another tenant's record.
+
+| Table | Purpose | Key rules |
+|---|---|---|
+| `record_sequences` | Per-org counters for LD-/DL- numbers | Upsert-increment inside the creating transaction |
+| `companies` | Customer and prospect accounts (not tenants) | GSTIN pattern; `state_code` = GSTIN prefix; registered needs GSTIN; GSTIN unique among active companies; trigram index on name for duplicate hints |
+| `addresses` | Billing / shipping / other addresses of a company | Indian addresses need a state; one default per kind |
+| `contacts` | People, optionally at a company | Email unique per org (case-insensitive, active only); one primary per company |
+| `pipelines`, `pipeline_stages` | Sales pipelines and their stages | One default pipeline; stage kind open/won/lost; won = 100%, lost = 0% |
+| `leads` | Prospects before qualification | `converted` ⇔ `converted_at`; lost needs `lost_reason`; links to converted company/contact/deal |
+| `deals` | Opportunities | Company required; `(pipeline_id, stage_id)` must be a stage of that pipeline; value `numeric(18,2) ≥ 0`; won/lost timestamps match status; lost needs reason |
+| `deal_stage_history` | Every stage change | Append-only by convention (no UPDATE path in the API) |
+| `activities` | Tasks, calls, meetings, follow-ups, notes | At least one of lead/contact/company/deal; `completed` ⇔ `completed_at` |
+| `tags`, `entity_tags` | Labels on leads, contacts, companies, deals | Tag names unique per org, case-insensitive |
+
+Permissions added: `crm:export`, `crm:import`.

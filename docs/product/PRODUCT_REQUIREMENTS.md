@@ -18,3 +18,18 @@ Scope, modules, journeys, priorities and open decisions are defined in `docs/BLU
 | PR-1.10 | Audit log | Every change audited in the same transaction; append-only; paginated API | Verified (DB-AUD-001, AUD-001) |
 | PR-1.11 | Multi-org users | One user in several orgs; switch active org | Verified (TEN-002) |
 | PR-1.12 | App shell and design system | Login, sign-up, invitation, onboarding, permission-aware sidebar, settings screens (organization, GST, users, teams, roles, audit) | Verified (E2E-001, E2E-002) |
+
+## Phase 2: CRM
+
+| ID | Requirement | Acceptance criteria | Status |
+|---|---|---|---|
+| PR-2.1 | Companies | Name, GST treatment, GSTIN (format, state, checksum; state and PAN derived), addresses with one default per kind; same GSTIN blocked; similar name or domain warns | Verified (CRM-CO-001…004) |
+| PR-2.2 | Contacts | Linked to a company or standalone; first contact is primary; one primary per company; email unique per organization | Verified (CRM-CT-001, DB-CRM-004) |
+| PR-2.3 | Leads | Numbered LD-00001 per organization; duplicate warning on email/phone; lost needs a reason; search, filters, tags, cursor pagination | Verified (CRM-LD-001, 002, 005) |
+| PR-2.4 | Lead conversion | Only qualified leads; existing or new company and contact; optional deal; no duplicate records; lead becomes read-only; activities follow | Verified (CRM-LD-003, 004, E2E-003) |
+| PR-2.5 | Pipelines | Default "New Business" pipeline; one won and one lost stage; stages with deals cannot be removed; managed by `pipeline:manage` | Verified (CRM-PIPE-001…003) |
+| PR-2.6 | Deals | Company required; contact must belong to it; decimal values only; won needs value > 0; lost needs reason; history and events on every move; board totals | Verified (CRM-DL-001…003, E2E-004) |
+| PR-2.7 | Activities and notes | Always linked to a record; today/overdue/upcoming in org timezone; completing a call stamps last contact | Verified (CRM-ACT-001, 002) |
+| PR-2.8 | Customer 360 | Contacts, deals with totals, timeline; billing shown as not yet available rather than zeros | Verified (CRM-360-001) |
+| PR-2.9 | Record visibility | Reps own, managers team, owners all; out-of-scope ids return 404; assignment limited to scope | Verified (CRM-VIS-001) |
+| PR-2.10 | Import / export | CSV import with dry run, row errors and duplicate skipping; CSV export of visible records with formula protection | Verified (CRM-CSV-001…003) |

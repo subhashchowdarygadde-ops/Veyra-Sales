@@ -31,6 +31,8 @@ export interface ErrorDetail {
   field?: string;
   code: string;
   message: string;
+  /** A related record, e.g. the existing record behind a possible_duplicate conflict. */
+  ref?: { type: string; id: string; label: string };
 }
 
 export class AppError extends Error {

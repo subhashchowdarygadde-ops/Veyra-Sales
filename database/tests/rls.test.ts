@@ -120,10 +120,13 @@ describe("constraints (DB-CON-001)", () => {
 });
 
 describe("migrations (DB-MIG-001)", () => {
-  it("round-trips down and up on a fresh database", async () => {
+  it("round-trips every migration down and back up on a fresh database", async () => {
     const fresh = await freshDatabase("veyra_sales_migtest");
-    expect(await migrateDown({ ownerUrl: fresh.owner, log: () => {} })).toBe("0001_platform");
-    expect(await migrateUp({ ownerUrl: fresh.owner, log: () => {} })).toEqual(["0001_platform"]);
+    const log = () => {};
+    expect(await migrateDown({ ownerUrl: fresh.owner, log })).toBe("0002_crm");
+    expect(await migrateDown({ ownerUrl: fresh.owner, log })).toBe("0001_platform");
+    expect(await migrateDown({ ownerUrl: fresh.owner, log })).toBeNull();
+    expect(await migrateUp({ ownerUrl: fresh.owner, log })).toEqual(["0001_platform", "0002_crm"]);
   });
 });
 

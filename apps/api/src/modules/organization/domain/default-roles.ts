@@ -57,6 +57,8 @@ export const SYSTEM_ROLES: RoleTemplate[] = [
       "lead:convert": "team",
       "lead:delete": "team",
       "pipeline:manage": "all",
+      "crm:export": "all",
+      "crm:import": "all",
       "quotation:read": "team",
       "quotation:write": "team",
       "quotation:send": "team",

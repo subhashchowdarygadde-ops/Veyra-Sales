@@ -1,12 +1,14 @@
 "use client";
 
 import {
+  type AnchorHTMLAttributes,
   useEffect,
   useRef,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
 } from "react";
 import s from "./ui.module.css";
 
@@ -33,6 +35,20 @@ export function Button({
       {loading ? <span className={s.spinner} aria-hidden /> : null}
       {children}
     </button>
+  );
+}
+
+/** An anchor that looks like a button (downloads, external pages). */
+export function ButtonLink({
+  variant = "secondary",
+  className,
+  children,
+  ...rest
+}: AnchorHTMLAttributes<HTMLAnchorElement> & { variant?: "primary" | "secondary" | "ghost" }) {
+  return (
+    <a {...rest} className={cx(s.btn, s[variant], s.link, className)}>
+      {children}
+    </a>
   );
 }
 
@@ -94,6 +110,85 @@ export function Select({
     >
       {children}
     </select>
+  );
+}
+
+export function Textarea({
+  invalid,
+  className,
+  ...rest
+}: TextareaHTMLAttributes<HTMLTextAreaElement> & { invalid?: boolean }) {
+  return (
+    <textarea
+      rows={3}
+      {...rest}
+      aria-invalid={invalid || undefined}
+      className={cx(s.input, s.textarea, invalid && s.invalid, className)}
+    />
+  );
+}
+
+/** Segmented tabs (buttons with aria-pressed); the page owns the selected value. */
+export function Tabs<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+}: {
+  value: T;
+  options: { value: T; label: string; count?: number }[];
+  onChange: (v: T) => void;
+  label: string;
+}) {
+  return (
+    <div className={s.tabs} role="group" aria-label={label}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={o.value === value}
+          className={cx(s.tab, o.value === value && s.tabActive)}
+          onClick={() => onChange(o.value)}
+        >
+          {o.label}
+          {o.count !== undefined ? <span className={s.tabCount}>{o.count}</span> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Label/value pairs for record detail panels. */
+export function KeyValue({ items }: { items: [string, ReactNode][] }) {
+  return (
+    <dl className={s.kv}>
+      {items.map(([k, v]) => (
+        <div key={k}>
+          <dt>{k}</dt>
+          <dd>{v === null || v === undefined || v === "" ? <span className="muted">—</span> : v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function Panel({
+  title,
+  actions,
+  children,
+}: {
+  title: string;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className={s.panel} aria-label={title}>
+      <header className={s.panelHeader}>
+        <h2>{title}</h2>
+        {actions ? <div className={s.actions}>{actions}</div> : null}
+      </header>
+      {children}
+    </section>
   );
 }
 
@@ -188,24 +283,32 @@ export function Dialog({
   title,
   onClose,
   children,
+  wide,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
   children: ReactNode;
+  wide?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
-    ref.current?.querySelector<HTMLElement>("input,select,button")?.focus();
+    ref.current?.querySelector<HTMLElement>("input,select,textarea,button")?.focus();
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
   if (!open) return null;
   return (
     <div className={s.backdrop} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={s.dialog} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
+      <div
+        className={cx(s.dialog, wide && s.dialogWide)}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        ref={ref}
+      >
         <h2>{title}</h2>
         {children}
       </div>

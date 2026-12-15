@@ -1,12 +1,12 @@
 # Test Report
 
-Execution date: 14 Dec 2026 · Environment: Linux, Node 22, PostgreSQL 16.15 (local server; CI uses the `postgres:16` service container) · Commit: Phase 1 branch `phase-1-platform`.
+Execution date: 14 Dec 2026 · Environment: Linux, Node 22, PostgreSQL 16.15 (local server; CI uses the `postgres:16` service container) · Commit: Phase 2 branch `phase-2-crm`.
 
-**Summary: 61 written · 61 executed · 61 passed · 0 failed** (59 unit/database/API + 2 end-to-end in Chrome). No tests skipped.
+**Summary: 92 written · 92 executed · 92 passed · 0 failed** (26 money + 15 database + 47 API + 4 end-to-end in Chrome). No tests skipped.
 
 Financial verification: `FIN-010` compares the calculation engine with an independent integer-only (BigInt paise) implementation on 3,000 seeded random documents; `FIN-001…006` use hand-computed expected values with the working in comments.
 
-Not yet covered (planned): performance tests (k6), concurrency tests for numbering/allocations (Phase 4), the brief's critical scenarios 1–10 (as their modules land).
+Not yet covered (planned): performance tests (k6), concurrency tests for numbering/allocations (Phase 4), the brief's remaining critical scenarios (2–6, 8–10) as their modules land. Scenario 1 (lead to customer without duplicates) is covered by CRM-LD-003/004 and E2E-003; scenario 7 (rep visibility) by CRM-VIS-001.
 
 | File | Test | Result |
 |---|---|---|
@@ -71,3 +71,39 @@ Not yet covered (planned): performance tests (k6), concurrency tests for numberi
 | `packages/money/test/gst-balance-numbering.test.ts` | numbering (NUM-001..003) > formats numbers within 16 characters of allowed characters | Pass |
 | `apps/web/tests/platform.spec.ts` | E2E-001 owner onboards, adds a GSTIN, invites a rep; the rep sees a restricted workspace | Pass |
 | `apps/web/tests/platform.spec.ts` | E2E-002 signed-out users are sent to login, and bad credentials show one generic error | Pass |
+
+## Phase 2: CRM
+
+| File | Test | Result |
+|---|---|---|
+| `apps/api/test/crm.test.ts` | pipelines (CRM-PIPE) > CRM-PIPE-001 seeds the default 'New Business' pipeline when an organization is created | Pass |
+| `apps/api/test/crm.test.ts` | pipelines (CRM-PIPE) > CRM-PIPE-002 validates pipeline structure and restricts configuration to pipeline:manage | Pass |
+| `apps/api/test/crm.test.ts` | pipelines (CRM-PIPE) > CRM-PIPE-003 refuses to archive a stage that still holds deals | Pass |
+| `apps/api/test/crm.test.ts` | companies and contacts (CRM-CO / CRM-CT) > CRM-CO-001 validates the GSTIN checksum and derives state code and PAN from it | Pass |
+| `apps/api/test/crm.test.ts` | companies and contacts (CRM-CO / CRM-CT) > CRM-CO-002 blocks a second company with the same GSTIN and warns on similar names | Pass |
+| `apps/api/test/crm.test.ts` | companies and contacts (CRM-CO / CRM-CT) > CRM-CO-003 updates with field-level audit and re-validates GST on change | Pass |
+| `apps/api/test/crm.test.ts` | companies and contacts (CRM-CO / CRM-CT) > CRM-CO-004 manages addresses with one default per kind and Indian state validation | Pass |
+| `apps/api/test/crm.test.ts` | companies and contacts (CRM-CO / CRM-CT) > CRM-CT-001 makes the first contact primary and rejects duplicate emails | Pass |
+| `apps/api/test/crm.test.ts` | leads (CRM-LD) > CRM-LD-001 numbers leads per organization and flags possible duplicates | Pass |
+| `apps/api/test/crm.test.ts` | leads (CRM-LD) > CRM-LD-002 requires a reason to mark a lead lost and only converts qualified leads | Pass |
+| `apps/api/test/crm.test.ts` | leads (CRM-LD) > CRM-LD-003 scenario 1: converts a qualified lead into a company, contact and deal without duplicates | Pass |
+| `apps/api/test/crm.test.ts` | leads (CRM-LD) > CRM-LD-004 refuses to create a duplicate contact or company during conversion; existing records can be reused | Pass |
+| `apps/api/test/crm.test.ts` | leads (CRM-LD) > CRM-LD-005 paginates with a cursor and filters by status, search and tag | Pass |
+| `apps/api/test/crm.test.ts` | deals (CRM-DL) > CRM-DL-001 moves through stages with history; won needs a value, lost needs a reason | Pass |
+| `apps/api/test/crm.test.ts` | deals (CRM-DL) > CRM-DL-002 rejects float-like or over-precise amounts and contacts from another company | Pass |
+| `apps/api/test/crm.test.ts` | deals (CRM-DL) > CRM-DL-003 board shows per-stage counts, totals and weighted values computed in decimal | Pass |
+| `apps/api/test/crm.test.ts` | record visibility and tenant isolation (CRM-VIS / CRM-TEN) > CRM-VIS-001 scenario 7: reps see their own records, managers their team's, owners everything | Pass |
+| `apps/api/test/crm.test.ts` | record visibility and tenant isolation (CRM-VIS / CRM-TEN) > CRM-TEN-001 another organization cannot read or link to these records | Pass |
+| `apps/api/test/crm.test.ts` | activities and Customer 360 (CRM-ACT / CRM-360) > CRM-ACT-001 groups open activities into today, overdue and upcoming in the organization's timezone | Pass |
+| `apps/api/test/crm.test.ts` | activities and Customer 360 (CRM-ACT / CRM-360) > CRM-ACT-002 requires context, completes with outcome and stamps the lead's last contact | Pass |
+| `apps/api/test/crm.test.ts` | activities and Customer 360 (CRM-ACT / CRM-360) > CRM-360-001 shows the account's contacts, deals, totals and timeline, and no invented billing figures | Pass |
+| `apps/api/test/crm.test.ts` | CSV import and export (CRM-CSV) > CRM-CSV-001 exports visible records and neutralises spreadsheet formulas | Pass |
+| `apps/api/test/crm.test.ts` | CSV import and export (CRM-CSV) > CRM-CSV-002 imports leads with a dry run, row errors and duplicate detection | Pass |
+| `apps/api/test/crm.test.ts` | CSV import and export (CRM-CSV) > CRM-CSV-003 CSV helpers round-trip quotes, commas, newlines and prefix risky cells | Pass |
+| `database/tests/crm-schema.test.ts` | CRM schema (DB-CRM) > DB-CRM-001 every CRM table is tenant-isolated by row-level security | Pass |
+| `database/tests/crm-schema.test.ts` | CRM schema (DB-CRM) > DB-CRM-002 composite keys stop cross-tenant links and a deal's stage must belong to its pipeline | Pass |
+| `database/tests/crm-schema.test.ts` | CRM schema (DB-CRM) > DB-CRM-003 enforces deal, lead, stage and activity invariants | Pass |
+| `database/tests/crm-schema.test.ts` | CRM schema (DB-CRM) > DB-CRM-004 contact emails are unique per organization, case-insensitively, among active contacts | Pass |
+| `database/tests/rls.test.ts` | migrations (DB-MIG-001) > round-trips every migration down and back up on a fresh database | Pass |
+| `apps/web/tests/crm.spec.ts` | E2E-003 scenario 1 in the browser: a lead becomes a customer with a deal that is won | Pass |
+| `apps/web/tests/crm.spec.ts` | E2E-004 deals board: move a deal between stages and record why it was lost | Pass |
