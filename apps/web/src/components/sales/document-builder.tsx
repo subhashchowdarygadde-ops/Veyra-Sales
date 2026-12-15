@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, apiGet, apiPatch, apiPost } from "@/lib/api";
 import { STATES, type Contact } from "@/lib/crm";
 import { formatMoney, fullName } from "@/lib/format";
+import type { Invoice } from "@/lib/billing";
 import {
   SUPPLY_TYPES,
   UNITS,
@@ -37,7 +38,8 @@ interface LineForm {
 
 interface Preview {
   issue_date: string;
-  valid_until: string;
+  valid_until?: string;
+  due_date?: string;
   supply_type: string;
   place_of_supply: string;
   supplier_registered: boolean;
@@ -118,31 +120,75 @@ const linePayload = (l: LineForm) => ({
 
 const DECIMAL = /^\d{1,14}(\.\d{1,4})?$/;
 
-/**
- * Create or edit a draft quotation. Totals shown here come from the API's preview endpoint, which
- * runs the same calculation as saving; the browser never computes money.
- */
-export function QuotationBuilder({
-  quotation,
-  dealId,
-  companyId,
-}: {
+/** Create or edit a draft quotation. */
+export function QuotationBuilder(props: {
   quotation?: Quotation;
   dealId?: string | null;
   companyId?: string | null;
 }) {
+  return <DocumentBuilder kind="quotation" {...props} />;
+}
+
+/** Create or edit a draft invoice. */
+export function InvoiceBuilder({ invoice, companyId }: { invoice?: Invoice; companyId?: string | null }) {
+  return <DocumentBuilder kind="invoice" invoice={invoice} companyId={companyId} />;
+}
+
+type DraftDoc = {
+  issue_date: string;
+  valid_until?: string;
+  due_date?: string;
+  prices_include_tax: boolean;
+  supply_type: string;
+  document_discount_type: "percent" | "amount" | null;
+  document_discount_value: string | null;
+  terms: string | null;
+  notes: string | null;
+  items: DocItem[];
+};
+
+/**
+ * Create or edit a draft quotation or invoice. Totals shown here come from the API's preview
+ * endpoint, which runs the same calculation as saving; the browser never computes money.
+ */
+function DocumentBuilder({
+  kind,
+  quotation,
+  invoice,
+  dealId,
+  companyId,
+}: {
+  kind: "quotation" | "invoice";
+  quotation?: Quotation;
+  invoice?: Invoice;
+  dealId?: string | null;
+  companyId?: string | null;
+}) {
   const router = useRouter();
-  const v = quotation?.current;
+  const isInvoice = kind === "invoice";
+  const base = isInvoice ? "/invoices" : "/quotations";
+  const existing:
+    | {
+        id: string;
+        company_id: string;
+        company_name: string;
+        contact_id: string | null;
+        deal_id: string | null;
+      }
+    | undefined = quotation ?? invoice;
+  const v: DraftDoc | undefined = quotation?.current ?? invoice;
   const products = useResource<Product[]>("/products?active=true&limit=100");
   const taxes = useResource<TaxCategory[]>("/tax-categories");
   const [company, setCompany] = useState<{ id: string; label: string } | null>(
-    quotation ? { id: quotation.company_id, label: quotation.company_name } : null,
+    existing ? { id: existing.company_id, label: existing.company_name } : null,
   );
-  const [contactId, setContactId] = useState(quotation?.contact_id ?? "");
+  const [contactId, setContactId] = useState(existing?.contact_id ?? "");
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [form, setForm] = useState({
     issue_date: v?.issue_date ?? "",
     valid_until: v?.valid_until ?? "",
+    due_date: v?.due_date ?? "",
+    customer_po_number: invoice?.customer_po_number ?? "",
     prices_include_tax: v?.prices_include_tax ?? false,
     supply_type: v?.supply_type && v.supply_type !== "regular" ? v.supply_type : "",
     place_of_supply: "",
@@ -163,7 +209,7 @@ export function QuotationBuilder({
   // Start from a deal: its customer, primary contact and products.
   const dealLoaded = useRef(false);
   useEffect(() => {
-    if (!dealId || quotation || dealLoaded.current) return;
+    if (!dealId || existing || isInvoice || dealLoaded.current) return;
     dealLoaded.current = true;
     void (async () => {
       const deal = await apiGet<{
@@ -197,14 +243,14 @@ export function QuotationBuilder({
           })),
         );
     })();
-  }, [dealId, quotation]);
+  }, [dealId, existing, isInvoice]);
 
   useEffect(() => {
-    if (!companyId || quotation || dealId) return;
+    if (!companyId || existing || dealId) return;
     void apiGet<{ id: string; name: string }>(`/companies/${companyId}`).then((c) =>
       setCompany({ id: c.id, label: c.name }),
     );
-  }, [companyId, quotation, dealId]);
+  }, [companyId, existing, dealId]);
 
   useEffect(() => {
     if (!company) return setContacts([]);
@@ -223,17 +269,26 @@ export function QuotationBuilder({
         const p = l.product_id ? productById.get(l.product_id) : undefined;
         if (!p || l.tax_category_id) return l;
         changed = true;
-        return { ...l, tax_category_id: p.tax_category_id, unit: p.unit, hsn_sac: l.hsn_sac || (p.hsn_sac ?? "") };
+        return {
+          ...l,
+          tax_category_id: p.tax_category_id,
+          unit: p.unit,
+          hsn_sac: l.hsn_sac || (p.hsn_sac ?? ""),
+        };
       });
       return changed ? next : ls;
     });
   }, [productById, lines]);
 
-  // New quotations start with the organization's default terms.
-  const settings = useResource<{ default_terms: string | null }>(quotation ? null : "/settings/sales");
+  // New documents start with the organization's default terms (and, for invoices, notes).
+  const settings = useResource<{ default_terms: string | null; default_notes?: string | null }>(
+    existing ? null : isInvoice ? "/settings/billing" : "/settings/sales",
+  );
   useEffect(() => {
     const terms = settings.data?.default_terms;
+    const notes = settings.data?.default_notes;
     if (terms) setForm((f) => (f.terms ? f : { ...f, terms }));
+    if (notes) setForm((f) => (f.notes ? f : { ...f, notes }));
   }, [settings.data]);
 
   async function pickProduct(index: number, productId: string) {
@@ -269,7 +324,9 @@ export function QuotationBuilder({
       company_id: company?.id,
       contact_id: contactId || null,
       ...(form.issue_date ? { issue_date: form.issue_date } : {}),
-      ...(form.valid_until ? { valid_until: form.valid_until } : {}),
+      ...(!isInvoice && form.valid_until ? { valid_until: form.valid_until } : {}),
+      ...(isInvoice && form.due_date ? { due_date: form.due_date } : {}),
+      ...(isInvoice ? { customer_po_number: form.customer_po_number.trim() || null } : {}),
       prices_include_tax: form.prices_include_tax,
       ...(form.supply_type ? { supply_type: form.supply_type } : {}),
       ...(form.place_of_supply ? { place_of_supply: form.place_of_supply } : {}),
@@ -281,7 +338,7 @@ export function QuotationBuilder({
       notes: form.notes.trim() || null,
       items: lines.map(linePayload),
     }),
-    [company, contactId, form, lines],
+    [company, contactId, form, lines, isInvoice],
   );
 
   // Live preview from the API, debounced; only when every line is complete enough to calculate.
@@ -296,7 +353,7 @@ export function QuotationBuilder({
     if (!complete) return setPreview(null);
     const t = setTimeout(() => {
       const { contact_id: _c, ...body } = payload;
-      void apiPost<Preview>("/quotations/preview", body)
+      void apiPost<Preview>(`${base}/preview`, body)
         .then((p) => {
           setPreview(p);
           setPreviewError(null);
@@ -307,15 +364,15 @@ export function QuotationBuilder({
         });
     }, 350);
     return () => clearTimeout(t);
-  }, [payload, complete]);
+  }, [payload, complete, base]);
 
   async function save() {
     const saved = await run(() =>
-      quotation
-        ? apiPatch<Quotation>(`/quotations/${quotation.id}`, payload)
-        : apiPost<Quotation>("/quotations", { ...payload, ...(dealId ? { deal_id: dealId } : {}) }),
+      existing
+        ? apiPatch<{ id: string }>(`${base}/${existing.id}`, payload)
+        : apiPost<{ id: string }>(base, { ...payload, ...(dealId ? { deal_id: dealId } : {}) }),
     );
-    if (saved) router.push(`/quotations/${saved.id}`);
+    if (saved) router.push(`${base}/${saved.id}`);
   }
 
   const lineErr = (i: number, f: string) =>
@@ -328,7 +385,7 @@ export function QuotationBuilder({
       <Panel title="Customer and dates">
         <div className={s.builderGrid}>
           <Field label="Customer" htmlFor="q-company" error={fieldErrors.company_id}>
-            {quotation?.deal_id || dealId ? (
+            {existing?.deal_id || dealId ? (
               <Input id="q-company" value={company?.label ?? ""} readOnly />
             ) : (
               <RecordPicker
@@ -368,19 +425,48 @@ export function QuotationBuilder({
               onChange={(e) => set("issue_date", e.target.value)}
             />
           </Field>
-          <Field
-            label="Valid until"
-            htmlFor="q-valid"
-            hint={preview ? `Will be ${preview.valid_until}` : "Defaults from sales settings"}
-            error={fieldErrors.valid_until}
-          >
-            <Input
-              id="q-valid"
-              type="date"
-              value={form.valid_until}
-              onChange={(e) => set("valid_until", e.target.value)}
-            />
-          </Field>
+          {isInvoice ? (
+            <>
+              <Field
+                label="Due date"
+                htmlFor="q-due"
+                hint={
+                  preview?.due_date
+                    ? `Will be ${preview.due_date}`
+                    : "Defaults from the payment terms in billing settings"
+                }
+                error={fieldErrors.due_date}
+              >
+                <Input
+                  id="q-due"
+                  type="date"
+                  value={form.due_date}
+                  onChange={(e) => set("due_date", e.target.value)}
+                />
+              </Field>
+              <Field label="Customer PO number" htmlFor="q-po" error={fieldErrors.customer_po_number}>
+                <Input
+                  id="q-po"
+                  value={form.customer_po_number}
+                  onChange={(e) => set("customer_po_number", e.target.value)}
+                />
+              </Field>
+            </>
+          ) : (
+            <Field
+              label="Valid until"
+              htmlFor="q-valid"
+              hint={preview?.valid_until ? `Will be ${preview.valid_until}` : "Defaults from sales settings"}
+              error={fieldErrors.valid_until}
+            >
+              <Input
+                id="q-valid"
+                type="date"
+                value={form.valid_until}
+                onChange={(e) => set("valid_until", e.target.value)}
+              />
+            </Field>
+          )}
           <Field
             label="Place of supply"
             htmlFor="q-pos"
@@ -437,7 +523,7 @@ export function QuotationBuilder({
 
       <Panel title="Products and services">
         <div style={{ overflowX: "auto" }}>
-          <table className={s.lines} aria-label="Quotation lines">
+          <table className={s.lines} aria-label={isInvoice ? "Invoice lines" : "Quotation lines"}>
             <thead>
               <tr>
                 <th style={{ minWidth: 170 }}>Product</th>
@@ -624,7 +710,11 @@ export function QuotationBuilder({
                 />
               </div>
             </Field>
-            <Field label="Terms and conditions" htmlFor="q-terms" hint="Defaults from sales settings">
+            <Field
+              label="Terms and conditions"
+              htmlFor="q-terms"
+              hint={`Defaults from ${isInvoice ? "billing" : "sales"} settings`}
+            >
               <Textarea
                 id="q-terms"
                 rows={4}
@@ -680,7 +770,7 @@ export function QuotationBuilder({
               disabled={!company}
               style={{ marginTop: 12 }}
             >
-              {quotation ? "Save draft" : "Create draft quotation"}
+              {existing ? "Save draft" : isInvoice ? "Create draft invoice" : "Create draft quotation"}
             </Button>
           </div>
         </div>

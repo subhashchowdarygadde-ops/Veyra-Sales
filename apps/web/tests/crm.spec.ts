@@ -62,7 +62,7 @@ test("E2E-003 scenario 1 in the browser: a lead becomes a customer with a deal t
   await expect(page.getByText("29AABCS4321K1ZA")).toBeVisible();
   await expect(page.getByRole("region", { name: "Contacts" }).getByText("Arjun Menon")).toBeVisible();
   await expect(page.getByRole("region", { name: "Timeline" }).getByText("Intro call")).toBeVisible();
-  await expect(page.getByText("Available with billing")).toBeVisible();
+  await expect(page.getByTestId("customer-outstanding")).toHaveText("₹0.00"); // billing summary, nothing invoiced yet
   await page.getByRole("link", { name: "Sunrise Textiles opportunity" }).click();
 
   // Win the deal

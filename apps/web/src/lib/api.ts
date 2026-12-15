@@ -52,8 +52,9 @@ export async function api<T>(
   method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
   path: string,
   body?: unknown,
+  extraHeaders?: Record<string, string>,
 ): Promise<T> {
-  return (await apiEnvelope<T>(method, path, body))?.data as T;
+  return (await apiEnvelope<T>(method, path, body, extraHeaders))?.data as T;
 }
 
 /** Same as `api` but returns the whole envelope (for list metadata such as next_cursor). */
@@ -61,8 +62,9 @@ export async function apiEnvelope<T>(
   method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
   path: string,
   body?: unknown,
+  extraHeaders: Record<string, string> = {},
 ): Promise<Envelope<T>> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+  const headers: Record<string, string> = { Accept: "application/json", ...extraHeaders };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const csrf = csrfToken();
   if (method !== "GET" && csrf) headers["X-CSRF-Token"] = csrf;
@@ -100,4 +102,14 @@ export const apiGet = <T>(path: string) => api<T>("GET", path);
 export const apiPost = <T>(path: string, body: unknown = {}) => api<T>("POST", path, body);
 export const apiPatch = <T>(path: string, body: unknown) => api<T>("PATCH", path, body);
 export const apiPut = <T>(path: string, body: unknown) => api<T>("PUT", path, body);
+/**
+ * POST with an Idempotency-Key: retrying with the same key (a double click, a network retry)
+ * returns the first result instead of recording the payment or refund twice.
+ */
+export const apiPostOnce = <T>(path: string, body: unknown, key: string) =>
+  api<T>("POST", path, body, { "Idempotency-Key": key });
+export const newIdempotencyKey = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 export const apiDelete = (path: string) => api<void>("DELETE", path);

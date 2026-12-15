@@ -19,12 +19,17 @@ import {
   UserPlus,
   Users,
   Workflow,
+  FileMinus,
+  FileSpreadsheet,
+  Hourglass,
+  IndianRupee,
+  Landmark,
 } from "lucide-react";
 
 /**
  * Sidebar navigation. An item shows only when the user has its permission (UI convenience;
  * the API enforces access). Sections for modules that are not built yet are not shown, so the
- * product never presents dead links. Planned next: Billing and Analytics (docs/BLUEPRINT.md §6).
+ * product never presents dead links. Planned next: Analytics and automation (docs/BLUEPRINT.md §6).
  */
 export interface NavItem {
   label: string;
@@ -64,6 +69,15 @@ export const NAVIGATION: NavSection[] = [
     ],
   },
   {
+    title: "Billing",
+    items: [
+      { label: "Invoices", href: "/invoices", icon: FileSpreadsheet, permission: "invoice:read" },
+      { label: "Payments", href: "/payments", icon: IndianRupee, permission: "payment:read" },
+      { label: "Credit notes", href: "/credit-notes", icon: FileMinus, permission: "credit_note:read" },
+      { label: "Receivables", href: "/receivables", icon: Hourglass, permission: "receivable:read" },
+    ],
+  },
+  {
     title: "Administration",
     items: [
       { label: "Organization", href: "/settings/organization", icon: Building2, permission: "org:read" },
@@ -72,6 +86,12 @@ export const NAVIGATION: NavSection[] = [
       { label: "Tax categories", href: "/settings/taxes", icon: Percent, permission: "product:read" },
       { label: "Price lists", href: "/settings/price-lists", icon: Tags, permission: "product:read" },
       { label: "Sales settings", href: "/settings/sales", icon: Settings2, permission: "org:read" },
+      {
+        label: "Billing settings",
+        href: "/settings/billing",
+        icon: Landmark,
+        permission: "billing_settings:manage",
+      },
       { label: "Users", href: "/settings/members", icon: Users, permission: "member:read" },
       { label: "Teams", href: "/settings/teams", icon: UserCog, permission: "team:read" },
       { label: "Roles & permissions", href: "/settings/roles", icon: Shield, permission: "role:read" },

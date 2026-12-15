@@ -33,21 +33,27 @@ export async function loadSettings(
 export async function nextDocumentNumber(
   tx: Tx,
   orgId: string,
-  kind: "quotation" | "sales_order",
+  kind: "quotation" | "sales_order" | "invoice" | "credit_note" | "receipt",
   prefix: string,
   date: string,
   fyStartMonth: number,
+  options: { startAt?: number; continuous?: boolean } = {},
 ): Promise<string> {
   const fy = financialYearOf(date, fyStartMonth);
+  // The upsert takes a row lock on the counter, so concurrent transactions queue here and each
+  // gets the next value; a rolled-back transaction gives its value back (no gaps among committed rows).
+  const start = options.startAt ?? 1;
   const { rows } = await tx.query<{ value: string }>(
-    `INSERT INTO record_sequences (organization_id, entity, next_value) VALUES ($1, $2, 2)
+    `INSERT INTO record_sequences (organization_id, entity, next_value) VALUES ($1, $2, $3::bigint + 1)
      ON CONFLICT (organization_id, entity) DO UPDATE SET next_value = record_sequences.next_value + 1
      RETURNING next_value - 1 AS value`,
-    [orgId, `${kind}:${fy}`],
+    [orgId, options.continuous ? `${kind}:all` : `${kind}:${fy}`, start],
   );
   const head = `${prefix}/${fy.length === 7 ? fy.slice(2) : fy}/`;
   return formatDocumentNumber(head, Number(rows[0]!.value), Math.min(5, 16 - head.length));
 }
+
+export { financialYearOf };
 
 /** Add whole days to a YYYY-MM-DD date without going through local time. */
 export function addDays(date: string, days: number): string {
@@ -57,7 +63,7 @@ export function addDays(date: string, days: number): string {
 }
 
 export interface DocEvent {
-  documentType: "quotation" | "sales_order";
+  documentType: "quotation" | "sales_order" | "invoice" | "credit_note" | "payment";
   documentId: string;
   version?: number | null;
   event: string;

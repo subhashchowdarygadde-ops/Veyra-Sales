@@ -10,7 +10,7 @@ Status: **target design, not yet provisioned.** Nothing has been deployed. Produ
 | Web | ECS Fargate (Next.js server) or Amplify Hosting | Same ALB/CloudFront |
 | Database | Amazon RDS for PostgreSQL 16, Multi-AZ | Automated backups (PITR, 35-day retention), encryption at rest (KMS) |
 | Files (PDFs, attachments) | S3 (private, SSE-KMS), signed URLs | Phase 3+ |
-| Email | Amazon SES (ap-south-1) | Phase 4+, pending provider decision |
+| Email | Amazon SES (ap-south-1) through its SMTP interface | Implemented as SMTP delivery; set `EMAIL_TRANSPORT=smtp` and `SMTP_URL` |
 | Secrets | AWS Secrets Manager → task env vars | `SESSION_SECRET`, DB credentials |
 | TLS / edge | ACM certificates, CloudFront + AWS WAF | Rate limiting also in app |
 | Logs / metrics | CloudWatch Logs + metrics, alarms | Error tracking provider TBD |
@@ -32,3 +32,15 @@ Data residency: all customer data stays in ap-south-1 (backups included).
 ## Backups and recovery
 
 RDS automated backups + PITR; quarterly restore drill into staging with documented RTO/RPO (target RPO ≤ 5 min, RTO ≤ 1 h; to be validated).
+
+## Email and background jobs (Phase 4)
+
+| Variable | Meaning |
+|---|---|
+| `EMAIL_TRANSPORT` | `none` (emails stay queued and show as queued in the app) or `smtp` |
+| `SMTP_URL` | Required with `smtp`. Amazon SES Mumbai: `smtps://<SMTP user>:<SMTP password>@email-smtp.ap-south-1.amazonaws.com:465` (SES SMTP credentials, kept in Secrets Manager) |
+| `EMAIL_FROM` | A verified SES identity, for example `billing@yourdomain.in` |
+| `JOBS_ENABLED` | `true` on exactly one worker task: sends queued email every 30 seconds and runs payment reminders daily |
+| `REMINDER_HOUR_UTC` | Hour (UTC) of the daily reminder run; default 3 (08:30 IST) |
+
+The email worker claims messages with `SKIP LOCKED`, so a second worker would not double-send, but reminders should still run on one task. Failed sends retry after 1, 5, 30, 120 and 360 minutes. SES bounce and complaint notifications are not processed yet.

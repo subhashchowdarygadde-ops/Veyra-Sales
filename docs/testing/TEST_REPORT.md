@@ -1,12 +1,12 @@
 # Test Report
 
-Execution date: 15 Dec 2026 · Environment: Linux, Node 22, PostgreSQL 16.15 (local server; CI uses the `postgres:16` service container) · Commit: Phase 3 branch `phase-3-sales`.
+Execution date: 15 Dec 2026 · Environment: Linux, Node 22, PostgreSQL 16.15 (local server; CI uses the `postgres:16` service container) · Commit: Phase 4 branch `phase-4-billing`.
 
-**Summary: 113 written · 113 executed · 113 passed · 0 failed** (26 money + 21 database + 61 API + 5 end-to-end in Chrome). No tests skipped.
+**Summary: 137 written · 137 executed · 137 passed · 0 failed** (30 money + 26 database + 75 API + 6 end-to-end in Chrome). No tests skipped. The end-to-end suite was run three times in a row after the last change, passing each time.
 
 Financial verification: `FIN-010` compares the calculation engine with an independent integer-only (BigInt paise) implementation on 3,000 seeded random documents; `FIN-001…006` use hand-computed expected values with the working in comments.
 
-Not yet covered (planned): performance tests (k6), concurrency tests for numbering/allocations (Phase 4), the brief's remaining critical scenarios (4–6, 8–10) as their modules land; the invoice step of scenario 3 lands with Phase 4. Scenario 1 (lead to customer without duplicates) is covered by CRM-LD-003/004 and E2E-003; scenario 7 (rep visibility) by CRM-VIS-001. Scenario 2 (deal to accepted quotation with full history) is covered by SAL-Q-001 and E2E-005; scenario 3 up to the sales order by SAL-SO-001 and E2E-005.
+Not yet covered (planned): performance tests (k6); online payments and webhooks (Phase 5); the full customer portal beyond the single-invoice link (Phase 5). Critical scenarios: 1 (CRM-LD-003/004, E2E-003), 2 (SAL-Q-001, E2E-005), 3 (SAL-SO-001, BIL-INV-001, E2E-006), 4 (BIL-PAY-001, E2E-006), 5 (BIL-OVD-001 with a test clock, E2E-006 with a back-dated invoice), 6 (BIL-CN-001, E2E-006), 7 (CRM-VIS-001, BIL-SEC-001), 8 (TEN-001/002, CRM-TEN-001, DB-RLS, DB-BIL-001/004, BIL-SEC-001), 9 for invoices (BIL-SEC-002, DB-BIL-005, E2E-006), 10 (BIL-CON-001). Financial workflows are tested against a real PostgreSQL database with no mocks; BIL-EMAIL-001 delivers to a real local SMTP server.
 
 | File | Test | Result |
 |---|---|---|
@@ -135,3 +135,34 @@ The migration round trip `DB-MIG-001` now walks 0003 → 0002 → 0001 → empty
 | `database/tests/sales-schema.test.ts` | sales schema (0003) > DB-SAL-005 requires exactly one parent per document line and a reason for rejection | Pass |
 | `database/tests/sales-schema.test.ts` | sales schema (0003) > DB-SAL-006 resolves a share token to its tenant only through the definer function | Pass |
 | `apps/web/tests/sales.spec.ts` | E2E-005 scenario 2 in the browser: deal -> products -> quotation -> send -> customer accepts -> sales order | Pass |
+
+## Phase 4: Billing
+
+The migration round trip `DB-MIG-001` now walks 0004 → 0003 → 0002 → 0001 → empty and back up. Changed in this phase: CRM-360-001 now asserts that the CRM overview carries no billing block (billing figures come from `GET /companies/{id}/billing-summary`); E2E-003 checks the Customer 360 outstanding figure from billing instead of the old placeholder text. One flaky step found while writing E2E-006 (reading the invoice number before the page had reloaded) was fixed by waiting for the heading, not by weakening the assertion.
+
+| File | Test | Result |
+|---|---|---|
+| `apps/api/test/billing.test.ts` | invoices (BIL-INV) > BIL-INV-001 scenario 3: accepted quotation -> sales order -> invoice with the same values, customer details, taxes and references | Pass |
+| `apps/api/test/billing.test.ts` | invoices (BIL-INV) > BIL-INV-002 numbering: per financial year, configurable prefix and start, never for drafts, dates in number order | Pass |
+| `apps/api/test/billing.test.ts` | invoices (BIL-INV) > BIL-INV-003 void only while unpaid; a replacement links back; payments block voiding | Pass |
+| `apps/api/test/billing.test.ts` | payments (BIL-PAY) > BIL-PAY-001 scenario 4: partial payment, outstanding balance, remaining payment, paid | Pass |
+| `apps/api/test/billing.test.ts` | payments (BIL-PAY) > BIL-PAY-002 overpayment stays as customer credit; it can be allocated later or refunded; reversal reopens invoices | Pass |
+| `apps/api/test/billing.test.ts` | payments (BIL-PAY) > BIL-PAY-003 the Idempotency-Key replays the first response and refuses a different request | Pass |
+| `apps/api/test/billing.test.ts` | overdue and reminders (BIL-OVD) > BIL-OVD-001 scenario 5: past the due date the invoice is overdue, keeps its balance, and a reminder is triggered once | Pass |
+| `apps/api/test/billing.test.ts` | credit notes (BIL-CN) > BIL-CN-001 scenario 6: partial credit note, applied credit, outstanding balance and history | Pass |
+| `apps/api/test/billing.test.ts` | credit notes (BIL-CN) > BIL-CN-002 remaining credit can be applied to another invoice or refunded; applied notes cannot be voided | Pass |
+| `apps/api/test/billing.test.ts` | receivables (BIL-REC) > BIL-REC-001 ageing buckets, unapplied credits and a statement whose closing balance matches the open items | Pass |
+| `apps/api/test/billing.test.ts` | concurrency (BIL-CON) — scenario 10 > BIL-CON-001 parallel issues get distinct, consecutive numbers; parallel payments never over-settle | Pass |
+| `apps/api/test/billing.test.ts` | access and customer links (BIL-SEC) > BIL-SEC-001 reps see only their invoices; billing roles are enforced; other organizations see nothing | Pass |
+| `apps/api/test/billing.test.ts` | access and customer links (BIL-SEC) > BIL-SEC-002 scenario 9 (invoice link): the customer sees only that invoice; revoked and unknown links fail | Pass |
+| `apps/api/test/billing.test.ts` | email delivery (BIL-EMAIL) > BIL-EMAIL-001 queued quotation and invoice emails are delivered over SMTP; failures are retried with backoff | Pass |
+| `database/tests/billing-schema.test.ts` | billing schema (0004) > DB-BIL-001 forces row level security on every billing table and seeds settings for existing organizations | Pass |
+| `database/tests/billing-schema.test.ts` | billing schema (0004) > DB-BIL-002 keeps invoice amounts consistent: balance formula, numbers only when issued, unique numbers | Pass |
+| `database/tests/billing-schema.test.ts` | billing schema (0004) > DB-BIL-003 issued invoices cannot be edited, reopened or deleted, even by direct SQL | Pass |
+| `database/tests/billing-schema.test.ts` | billing schema (0004) > DB-BIL-004 ledger rows are append-only and cannot point at another tenant's invoice | Pass |
+| `database/tests/billing-schema.test.ts` | billing schema (0004) > DB-BIL-005 the share-link lookup ignores revoked links and exposes nothing else without a tenant | Pass |
+| `packages/money/test/credit.test.ts` | calculateCreditNote (FIN-040..043) > FIN-040 credits part of a line at the original rates | Pass |
+| `packages/money/test/credit.test.ts` | calculateCreditNote (FIN-040..043) > FIN-041 successive credit notes reverse exactly the tax of a tax-inclusive invoice | Pass |
+| `packages/money/test/credit.test.ts` | calculateCreditNote (FIN-040..043) > FIN-042 a full credit with round-off matches the rounded invoice total | Pass |
+| `packages/money/test/credit.test.ts` | calculateCreditNote (FIN-040..043) > FIN-043 refuses to credit more than is left on a line, zero amounts or sub-paise amounts | Pass |
+| `apps/web/tests/billing.spec.ts` | E2E-006 scenarios 3 to 6 in the browser: order -> invoice -> issue -> part payment -> credit note -> paid; overdue; customer link | Pass |

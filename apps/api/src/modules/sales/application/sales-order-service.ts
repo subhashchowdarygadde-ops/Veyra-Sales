@@ -26,7 +26,7 @@ import { docEvents, loadSettings, nextDocumentNumber, recordDocEvent } from "./s
  * and expected delivery dates. No inventory, stock or fulfilment logistics.
  *   confirmed ──▶ in_progress ──▶ fulfilled
  *   confirmed | in_progress ──▶ cancelled (reason required; the quotation can be ordered again)
- * Invoicing from an order arrives with the billing module (Phase 4).
+ * Invoices are created from an order by the billing module (POST /sales-orders/:id/invoice).
  */
 export type OrderStatus = "confirmed" | "in_progress" | "fulfilled" | "cancelled";
 

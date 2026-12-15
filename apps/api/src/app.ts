@@ -53,6 +53,15 @@ import {
   SalesSettingsService,
   salesRoutes,
 } from "./modules/sales/index.js";
+import {
+  BillingSettingsService,
+  CreditNoteService,
+  InvoiceService,
+  PaymentService,
+  ReceivablesService,
+  ReminderService,
+  billingRoutes,
+} from "./modules/billing/index.js";
 import { systemClock, type Clock } from "./shared/clock.js";
 import type { Db } from "./shared/db.js";
 import { AppError } from "./shared/errors.js";
@@ -241,6 +250,16 @@ export async function buildApp({
         salesOrders: new SalesOrderService(db, clock),
         settings: new SalesSettingsService(db),
         reports: new SalesReportService(db, clock),
+        publicRateLimit: config.AUTH_RATE_LIMIT_PER_MINUTE,
+      });
+      await v1.register(billingRoutes, {
+        db,
+        invoices: new InvoiceService(db, clock, config.WEB_PUBLIC_URL),
+        payments: new PaymentService(db, clock),
+        creditNotes: new CreditNoteService(db, clock),
+        receivables: new ReceivablesService(db, clock),
+        reminders: new ReminderService(db, clock, config.WEB_PUBLIC_URL),
+        settings: new BillingSettingsService(db),
         publicRateLimit: config.AUTH_RATE_LIMIT_PER_MINUTE,
       });
       v1.get("/openapi.json", { schema: { hide: true } }, async () => app.swagger());

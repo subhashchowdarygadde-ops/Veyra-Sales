@@ -86,3 +86,21 @@ Same rules as 0002: `organization_id`, forced RLS and composite foreign keys on 
 | `email_messages` | Outgoing email queue | Status `queued` until a provider is connected |
 
 Function: `app_find_quotation_share(bytea)` (SECURITY DEFINER) maps a hashed customer token to its organization and quotation before a tenant is known.
+
+## 0004_billing
+
+Same tenancy rules: `organization_id`, forced RLS and composite `(organization_id, id)` foreign keys. Money is `numeric(18,2)`; every ledger amount is positive and checked. Existing organizations get billing settings during the migration.
+
+| Table | Purpose | Key rules |
+|---|---|---|
+| `billing_settings` | One row per org | Prefixes `^[A-Z0-9]{1,5}$` for invoices, credit notes and receipts; first invoice number; reset per financial year or never; payment terms; default terms and notes; payment instructions; footer; accent colour; logo (PNG/JPEG data URL ≤ 300,000 chars); round-off; reminder switch and offsets |
+| `invoices` | Invoice header with customer and supplier snapshots and totals | `number` and `financial_year` set only when issued (check); unique number per org (`invoices_number_uniq`); at most one non-void invoice per sales order and per quotation (partial unique indexes); `balance_due = grand_total − amount_paid − credits_applied ≥ 0`; status draft/issued/partially_paid/paid/void; `replaces_invoice_id` for replacements. Trigger `app_invoice_immutable` refuses changes to an issued invoice's financial fields and snapshots and any return to draft |
+| `invoice_share_links` | Customer links | Token stored as SHA-256 hash; expiry; `revoked_at` |
+| `credit_notes` | Credit notes against one invoice | Number only when issued; `remaining = grand_total − amount_applied − amount_refunded ≥ 0`; trigger `app_credit_note_immutable` |
+| `payments` | Money received | Receipt number; method; `unallocated = amount − amount_allocated − amount_refunded ≥ 0`; trigger `app_payment_immutable` allows only settlement columns and reversal |
+| `payment_allocations`, `credit_applications`, `refunds` | The ledger | Append-only (`app_ledger_append_only`); reversals stamp `reversed_at`/`reversed_on` instead of deleting; dates (`allocated_on`, `applied_on`, `refund_date`) drive as-of reports |
+| `invoice_reminders` | Reminders sent | Unique `(invoice_id, offset_days)` for scheduled reminders (`invoice_reminders_once`) so a step is never sent twice |
+
+Changes to earlier tables: `document_items` gains `invoice_id`, `credit_note_id` and `source_item_id` (a credit-note line points at the invoice line it credits) and the one-parent check covers four parents; `document_events.document_type` adds invoice, credit_note and payment; `email_messages` gains `next_attempt_at` and `reply_to`. Only drafts can be deleted (`app_only_draft_delete`).
+
+SECURITY DEFINER functions (no tenant set yet): `app_claim_email_messages` (claims due messages with `SKIP LOCKED`), `app_finish_email_message`, `app_requeue_stale_email`, `app_orgs_with_open_invoices` (for the reminder job), `app_find_invoice_share` (hashed token → organization and invoice, ignoring revoked links).

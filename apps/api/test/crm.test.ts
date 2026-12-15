@@ -749,7 +749,7 @@ describe("activities and Customer 360 (CRM-ACT / CRM-360)", () => {
     expect(view.deals.open).toEqual({ count: 1, value: "2000.20" });
     expect(view.deals.won).toEqual({ count: 1, value: "1000.10" });
     expect(view.activities.map((a: any) => a.title)).toEqual(["QBR"]);
-    expect(view.billing).toMatchObject({ available: false });
+    expect(view.billing).toBeUndefined(); // served by /companies/:id/billing-summary
   });
 });
 

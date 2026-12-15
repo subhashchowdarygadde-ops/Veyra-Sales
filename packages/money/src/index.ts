@@ -33,3 +33,4 @@ export {
   type InvoiceStatus,
 } from "./balance.js";
 export { financialYearOf, formatDocumentNumber } from "./numbering.js";
+export { calculateCreditNote, type CreditLineInput, type CreditNoteInput } from "./credit.js";

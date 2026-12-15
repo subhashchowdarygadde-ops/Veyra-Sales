@@ -90,3 +90,35 @@ Amounts, quantities and rates are decimal strings. Quotation and order totals ar
 | `GET/PATCH /settings/sales` | `org:read` / `org:manage` | Prefixes, validity days, default terms, round-off, sales orders on/off |
 | `GET /reports/sales?from=&to=` | `report:read` | Funnel, win rate, orders, top products, by salesperson |
 | `GET /public/quotations/{token}`, `/pdf`, `POST /accept`, `/reject` | none (customer link) | Rate limited; token stored only as a hash; link expires 30 days after `valid_until`; decisions are audited as `portal_customer` |
+
+## Endpoints (Phase 4: Billing)
+
+Totals are computed on the server. Amounts are decimal strings with two decimals. `POST /payments` and both refund endpoints accept an `Idempotency-Key` header (8–100 letters, digits, `-`, `_`): a retry with the same key and body returns the first response; the same key with a different body is refused with `409`. Invoice record scope (own/team/all) follows the owner, like quotations.
+
+| Method & path | Permission | Notes |
+|---|---|---|
+| `GET /invoices` | `invoice:read` | Filters `q`, `status` (draft, issued, partially_paid, paid, void, `overdue`, `open`), `company_id`, `owner_member_id`, `sales_order_id`, `quotation_id`, `issued_from`, `issued_to`; cursor pagination. Each row has `effective_status`, `is_overdue`, `days_overdue` |
+| `POST /invoices`, `POST /invoices/preview` | `invoice:write` | Same line format as quotations; `payment_terms_days` or `due_date`; `customer_po_number`; preview stores nothing |
+| `GET /invoices/{id}`, `PATCH`, `DELETE` | `invoice:read` / `invoice:write` | Detail includes payments, credit applications, credit notes, reminders, replacements. Only drafts can change or be deleted |
+| `POST /sales-orders/{id}/invoice`, `POST /quotations/{id}/invoice` | `invoice:write` | Copies the order or accepted version exactly; `409` if a live invoice exists (or, for a quotation, if it has a sales order) |
+| `POST /invoices/{id}/issue` | `invoice:issue` | `{ issue_date?, email? }`; allocates the number; returns `{ invoice, share_url? }` |
+| `POST /invoices/{id}/send`, `/remind` | `invoice:issue` | Queues an email with the PDF and a fresh customer link |
+| `POST /invoices/{id}/share-link` | `invoice:issue` | `{ revoke_existing? }` → `{ share_url, expires_at }` (180 days) |
+| `POST /invoices/{id}/void` | `invoice:void` | `{ reason }`; refused once paid, credited or with an issued credit note |
+| `POST /invoices/{id}/duplicate` | `invoice:write` | New draft; for a void invoice it is a replacement that links back |
+| `GET /invoices/{id}/pdf?download=1`, `/history` | `invoice:read` | |
+| `GET /invoices/{id}/creditable`, `POST /invoices/{id}/credit-notes` | `credit_note:read` / `credit_note:write` | Lines `{ invoice_item_id, amount? or quantity? }`; no lines = credit everything remaining; reason required |
+| `GET /credit-notes`, `GET/DELETE /credit-notes/{id}`, `/pdf` | `credit_note:read` / `credit_note:write` | |
+| `POST /credit-notes/{id}/issue` | `credit_note:write` | `{ apply_to_invoice? = true }` |
+| `POST /credit-notes/{id}/apply`, `/void` | `credit_note:write` | Void only while nothing is applied or refunded |
+| `POST /credit-notes/{id}/refunds` | `payment:reverse` | Idempotent |
+| `GET /payments`, `GET /payments/{id}` | `payment:read` | Filters `q`, `company_id`, `method`, `status`, `unallocated`, `from`, `to` |
+| `POST /payments` | `payment:record` | `{ company_id, amount, method, payment_date?, reference?, notes?, allocations? }`; the unallocated rest is customer credit. Idempotent |
+| `POST /payments/{id}/allocations` | `payment:record` | Apply unused credit later |
+| `POST /payments/{id}/reverse`, `/refunds` | `payment:reverse` | Reversal removes allocations and reopens invoices |
+| `GET /receivables/ageing?as_of=&company_id=&format=json or csv` | `receivable:read` | Buckets current, 1–30, 31–60, 61–90, 90+; rebuilt from ledger dates as of the date |
+| `GET /companies/{id}/statement?from=&to=&format=json, csv or pdf` | `receivable:read` | Opening balance, entries with running balance, closing balance |
+| `GET /companies/{id}/billing-summary` | `invoice:read` or `receivable:read` | Customer 360 figures |
+| `POST /receivables/reminders/run` | `billing_settings:manage` | Runs today's scheduled reminders for the caller's organization now |
+| `GET/PATCH /settings/billing` | `invoice:read` / `billing_settings:manage` | Numbering, terms, branding, reminders. The logo is never written to the audit log |
+| `GET /public/invoices/{token}`, `/pdf` | none (customer link) | Rate limited; issued, unvoided invoices only; unknown, expired or revoked tokens return `404` |

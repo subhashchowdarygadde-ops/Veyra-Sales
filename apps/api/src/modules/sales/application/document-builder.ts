@@ -395,27 +395,40 @@ export function totalsColumns(doc: BuiltDocument) {
   };
 }
 
+export type ItemParent =
+  | { quotation_version_id: string }
+  | { sales_order_id: string }
+  | { invoice_id: string }
+  | { credit_note_id: string };
+
+const PARENT_COLUMNS = ["quotation_version_id", "sales_order_id", "invoice_id", "credit_note_id"] as const;
+
+function parentOf(parent: ItemParent): [(typeof PARENT_COLUMNS)[number], string] {
+  for (const col of PARENT_COLUMNS) if (col in parent) return [col, (parent as Record<string, string>)[col]!];
+  throw new Error("Unknown item parent");
+}
+
 export async function insertItems(
   tx: Tx,
   orgId: string,
-  parent: { quotation_version_id: string } | { sales_order_id: string },
-  lines: ResolvedLine[],
+  parent: ItemParent,
+  lines: (ResolvedLine & { source_item_id?: string | null })[],
   results: DocumentResult["lines"],
 ) {
-  const qv = "quotation_version_id" in parent ? parent.quotation_version_id : null;
-  const so = "sales_order_id" in parent ? parent.sales_order_id : null;
+  const [col, parentId] = parentOf(parent);
+  const parents = PARENT_COLUMNS.map((c) => (c === col ? parentId : null));
   for (const [i, l] of lines.entries()) {
     const r = results[i]!;
     await tx.query(
-      `INSERT INTO document_items (id, organization_id, quotation_version_id, sales_order_id, position, product_id, name,
-         description, hsn_sac, unit, quantity, unit_price, discount_type, discount_value, tax_category_id, tax_category_name,
-         gst_rate, cess_rate, gross, line_discount, document_discount, taxable, taxes, tax_total, total)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
+      `INSERT INTO document_items (id, organization_id, quotation_version_id, sales_order_id, invoice_id, credit_note_id,
+         position, product_id, name, description, hsn_sac, unit, quantity, unit_price, discount_type, discount_value,
+         tax_category_id, tax_category_name, gst_rate, cess_rate, gross, line_discount, document_discount, taxable, taxes,
+         tax_total, total, source_item_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)`,
       [
         newId(),
         orgId,
-        qv,
-        so,
+        ...parents,
         l.position,
         l.product_id,
         l.name,
@@ -437,24 +450,19 @@ export async function insertItems(
         JSON.stringify(r.taxes),
         r.taxTotal,
         r.total,
+        l.source_item_id ?? null,
       ],
     );
   }
 }
 
-/** Items of a quotation version or sales order, in order, as stored (the snapshot). */
-export async function loadItems(
-  tx: Tx,
-  parent: { quotation_version_id: string } | { sales_order_id: string },
-) {
-  const [col, id] =
-    "quotation_version_id" in parent
-      ? ["quotation_version_id", parent.quotation_version_id]
-      : ["sales_order_id", parent.sales_order_id];
+/** Items of a document, in order, as stored (the snapshot). */
+export async function loadItems(tx: Tx, parent: ItemParent) {
+  const [col, id] = parentOf(parent);
   const { rows } = await tx.query(
     `SELECT id, position, product_id, name, description, hsn_sac, unit, quantity::text, unit_price::text, discount_type,
             discount_value::text, tax_category_id, tax_category_name, gst_rate::text, cess_rate::text, gross::text,
-            line_discount::text, document_discount::text, taxable::text, taxes, tax_total::text, total::text
+            line_discount::text, document_discount::text, taxable::text, taxes, tax_total::text, total::text, source_item_id
        FROM document_items WHERE ${col} = $1 ORDER BY position`,
     [id],
   );
