@@ -1,6 +1,9 @@
 # VEYRA Sales API
 
-- Base path: `/api/v1`. Machine-readable spec: `GET /api/v1/openapi.json`. Interactive docs (non-production): `/api/docs`.
+- Base path: `/api/v1`. Machine-readable spec: `GET /api/v1/openapi.json`, committed as [`docs/api/openapi.json`](openapi.json) (OpenAPI 3.0.3, 226 operations). Interactive docs (non-production): `/api/docs`.
+- Every operation in the spec has a summary, a stable `operationId`, its security (`staffSession`, `portalSession`, plus `csrfToken` on state-changing calls, or none for public routes) and its error responses. After changing a route, run `pnpm --filter @veyra-sales/api openapi`; API-OAS-001 fails while the committed file is stale or a route has no summary (ADR-0013).
+- An anonymous call to any route that needs a staff or portal session gets `401 unauthenticated` before its body is parsed or validated.
+- Events: [`docs/integration-contracts/event-catalogue.md`](../integration-contracts/event-catalogue.md).
 - Conventions (envelopes, errors, pagination, money, time, idempotency): `docs/integration-contracts/api-standards.md`.
 - Auth: session cookie from `/auth/signup`, `/auth/login` or `/invitations/accept`. Non-GET requests must send `X-CSRF-Token` equal to the `veyra_csrf` cookie.
 

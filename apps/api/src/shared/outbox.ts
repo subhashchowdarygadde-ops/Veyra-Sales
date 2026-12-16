@@ -1,13 +1,17 @@
+import { assertEventContract, type EventType } from "@veyra-sales/contracts";
 import type { Tx } from "./db.js";
 import { newId } from "./ids.js";
 import type { RequestContext } from "./context.js";
 
 /**
- * Transactional outbox (ADR-0005). Events are written in the same transaction as the change and
- * relayed later by the worker. Envelope: docs/integration-contracts/event-standards.md.
+ * Transactional outbox (ADR-0005). Events are written in the same transaction as the change.
+ * Envelope: docs/integration-contracts/event-standards.md. Every event is checked against the
+ * event catalogue in @veyra-sales/contracts (ADR-0013) before it is written: an event that breaks
+ * its contract throws, which rolls back the business change with it, so a malformed event can never
+ * be stored or delivered.
  */
 export interface DomainEvent {
-  type: string; // e.g. "organization.created"
+  type: EventType; // e.g. "organization.created"
   version?: number;
   subjectType: string;
   subjectId: string;
@@ -16,9 +20,12 @@ export interface DomainEvent {
 
 export async function enqueueEvent(
   tx: Tx,
-  ctx: Pick<RequestContext, "orgId" | "userId" | "requestId" | "actorType">,
+  ctx: Pick<RequestContext, "orgId" | "userId" | "requestId"> & {
+    actorType?: "user" | "system" | "portal_customer";
+  },
   event: DomainEvent,
 ) {
+  assertEventContract(event.type, event.version ?? 1, event.subjectType, event.data);
   const id = newId();
   await tx.query(
     `INSERT INTO outbox_events (id, organization_id, event_type, event_version, subject_type, subject_id, actor_type, actor_id, correlation_id, payload)

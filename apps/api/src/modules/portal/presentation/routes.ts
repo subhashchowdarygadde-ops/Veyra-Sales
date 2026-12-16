@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
+import { accessFor } from "../../../openapi/operations.js";
 import { AppError } from "../../../shared/errors.js";
 import { CSRF_HEADER, ok, requireTenant } from "../../../shared/http.js";
 import { safeEqual } from "../../../shared/ids.js";
@@ -81,6 +82,11 @@ export const portalRoutes: FastifyPluginAsync<PortalRouteDeps> = async (app, dep
     const raw = req.cookies[PORTAL_COOKIE];
     const unsigned = raw ? req.unsignCookie(raw) : null;
     req.portal = await deps.auth.authenticate(unsigned?.valid ? (unsigned.value ?? undefined) : undefined);
+    // Turn away anonymous calls to signed-in portal routes before the body is parsed or validated.
+    const route = req.routeOptions.url;
+    if (!req.portal && route && accessFor(req.method, route) === "portal") {
+      throw new AppError("unauthenticated", "Your portal session has ended. Sign in again.");
+    }
     if (req.portal && !SAFE.has(req.method)) {
       const header = req.headers[CSRF_HEADER];
       const cookieValue = req.cookies[PORTAL_CSRF_COOKIE];

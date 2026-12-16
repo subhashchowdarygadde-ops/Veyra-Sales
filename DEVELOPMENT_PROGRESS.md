@@ -3,7 +3,7 @@
 Statuses: Not Started · Planned · In Progress · Implemented · Testing · Verified · Blocked
 "Verified" means tests were executed and passed. Test evidence: `docs/testing/TEST_REPORT.md`.
 
-Last updated: 16 Dec 2026 (Phase 6c)
+Last updated: 16 Dec 2026 (Phase 7a)
 
 ## Phase 0: Discovery and blueprint: Implemented (awaiting product-owner review)
 
@@ -105,7 +105,7 @@ Out of scope for the MVP: multiple legal entities, e-invoicing, automatic US tax
 | 5c Recurring invoice schedules and subscriptions (plans, trials, terms and renewal, pause and resume, cancellation, proration, failed-payment follow-up, billing history, background job)                  | Implemented; verified by API, database and browser tests. No automatic card or UPI Autopay charging (ADR-0008 §13) | `apps/api/test/subscriptions.test.ts` (15), `database/tests/subscription-schema.test.ts` (4), E2E-SUB-001, ADR-0008 |
 | 5d Customer portal (access by the seller, one-time email links, separate portal sessions; invoices, quotations accept/reject, payments and receipts, credit notes, statement, pay online, contact details) | Implemented; verified by API, database and browser tests                                                           | `apps/api/test/portal.test.ts` (9), `database/tests/portal-schema.test.ts` (3), E2E-PRT-001, ADR-0009               |
 
-## Phase 6: Analytics and automation: Implemented (awaiting review)
+## Phase 6: Analytics and automation: Implemented
 
 | Part                                                                                                                                                                                                | Status                                                   | Evidence                                                                                                      |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -115,8 +115,12 @@ Out of scope for the MVP: multiple legal entities, e-invoicing, automatic US tax
 
 Known limitations (6a, 6b): no charts, scheduled reports or exchange-rate conversion; reports and the dashboard read live tables with no pre-aggregation; dashboard thresholds (14 days quiet, 7 days due soon, 7 days recently won) are fixed for now. 6c: built-in rules only (no custom rule builder or automatic task creation), no per-person mute settings or push notifications.
 
-## Phase 7
+## Phase 7: Integration readiness and hardening: In progress
 
-| Phase                                 | Status      |
-| ------------------------------------- | ----------- |
-| 7 Integration readiness and hardening | Not Started |
+| Part                                                                                                                                                                                                                                         | Status                                                           | Evidence                                                                                         |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| 7a API and event contracts (event catalogue checked on every write, JSON Schema and catalogue document; complete OpenAPI document committed and validated; anonymous calls refused before body parsing; Hub-readiness notes, documents only) | Implemented (awaiting review); verified by package and API tests | `packages/contracts/test/contracts.test.ts` (4), `apps/api/test/contracts.test.ts` (3), ADR-0013 |
+| 7b Security review and fixes                                                                                                                                                                                                                 | Not started                                                      |                                                                                                  |
+| 7c Performance tests, backup and restore drill, production deployment checklist                                                                                                                                                              | Not started                                                      |                                                                                                  |
+
+Known limitations (7a): responses are described by the shared `{ data, meta }` envelope, not field by field; event delivery to other applications (signed webhooks), service authentication, app manifest and task feed are not built (deferred with the Hub).

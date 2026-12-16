@@ -6,7 +6,6 @@ import swaggerUi from "@fastify/swagger-ui";
 import Fastify, { type FastifyInstance } from "fastify";
 import {
   hasZodFastifySchemaValidationErrors,
-  jsonSchemaTransform,
   serializerCompiler,
   validatorCompiler,
 } from "fastify-type-provider-zod";
@@ -81,6 +80,8 @@ import {
   portalAccessRoutes,
   portalRoutes,
 } from "./modules/portal/index.js";
+import { openApiOptions } from "./openapi/document.js";
+import { accessFor } from "./openapi/operations.js";
 import { systemClock, type Clock } from "./shared/clock.js";
 import { SecretBox } from "./shared/secrets.js";
 import type { Db } from "./shared/db.js";
@@ -151,16 +152,7 @@ export async function buildApp({
   await app.register(helmet, { contentSecurityPolicy: false }); // API serves JSON; the web app sets its own CSP.
   await app.register(cookie, { secret: config.SESSION_SECRET });
   await app.register(rateLimit, { max: config.RATE_LIMIT_PER_MINUTE, timeWindow: "1 minute" });
-  await app.register(swagger, {
-    openapi: {
-      info: {
-        title: "VEYRA Sales API",
-        version: "1.0.0",
-        description: "VEYRA Sales: CRM, Sales and Billing Platform",
-      },
-    },
-    transform: jsonSchemaTransform,
-  });
+  await app.register(swagger, openApiOptions);
   if (config.NODE_ENV !== "production") await app.register(swaggerUi, { routePrefix: "/api/docs" });
 
   const auth = authProvider ?? new LocalAuthProvider(db, clock, config.SESSION_TTL_HOURS);
@@ -177,6 +169,11 @@ export async function buildApp({
     const unsigned = raw ? req.unsignCookie(raw) : null;
     const token = unsigned?.valid ? (unsigned.value ?? undefined) : undefined;
     req.principal = await auth.authenticate(token);
+    // Turn away anonymous calls to staff routes before the body is parsed or validated.
+    const route = req.routeOptions.url;
+    if (!req.principal && route && accessFor(req.method, route) === "staff") {
+      throw new AppError("unauthenticated", "Sign in to continue");
+    }
     // Double-submit CSRF check for cookie-authenticated, state-changing requests.
     if (req.principal && !SAFE_METHODS.has(req.method)) {
       const header = req.headers[CSRF_HEADER];

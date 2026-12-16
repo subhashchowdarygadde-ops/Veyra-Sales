@@ -2,3 +2,6 @@ pnpm-lock.yaml
 **/dist
 **/.next
 docs/**/*.md
+# Generated contract files (checked for freshness by CON-004 and API-OAS-001)
+docs/api/openapi.json
+packages/contracts/events/*.json

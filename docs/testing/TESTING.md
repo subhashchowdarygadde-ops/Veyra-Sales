@@ -103,3 +103,13 @@ E2E-DSH-001 checks the tiles, the action center, the period filter and a drill-d
 5. Nobody can read or mark another member's notifications.
 
 E2E-AUT-001 turns on an email copy, checks the rules now, follows the unread badge to Notifications, opens the reminder and sees the badge clear.
+
+## API and event contracts
+
+`packages/contracts/test/contracts.test.ts` (CON-*) checks the event catalogue itself: names, versions, closed payloads, that bad payloads (unknown type, wrong version or subject, money as a number or with a thousands separator, missing or extra fields) are refused, and that the published JSON Schema file and `event-catalogue.md` match the code. `apps/api/test/contracts.test.ts` checks the API side:
+
+1. API-OAS-001: the committed `docs/api/openapi.json` equals what the routes generate, is valid OpenAPI 3.0.3 (`@apidevtools/swagger-parser`), and every operation has a summary, a unique operationId and its security; no summary is left for a removed route.
+2. API-OAS-002: every operation that needs a staff or portal session answers an anonymous call with 401, even with an invalid body.
+3. API-CON-001: every event type the code writes is in the catalogue, every catalogued type is written somewhere, and nothing inserts into `outbox_events` except the checked writer.
+
+Because `enqueueEvent` checks every event, the whole API suite also checks the payloads it writes: it writes all 31 event types at least once (measured on 16 Dec 2026). After changing a route or an event, regenerate with `pnpm --filter @veyra-sales/api openapi` and `pnpm --filter @veyra-sales/contracts generate`.

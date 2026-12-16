@@ -22,7 +22,7 @@ VEYRA Sales takes Indian B2B businesses from lead to deal to GST-correct quotati
 | `apps/api`           | HTTP API (Fastify, TypeScript), organised by business module                   |
 | `apps/web`           | Web app (Next.js)                                                              |
 | `packages/money`     | Decimal money, document calculation engine, GST component resolution           |
-| `packages/contracts` | Shared request/response schemas (Zod)                                          |
+| `packages/contracts` | Event catalogue: versioned, checked schemas of every outbox event (ADR-0013)   |
 | `database`           | SQL migrations, RLS policies, database tests                                   |
 | `docs`               | Product, architecture, finance, security, testing and onboarding documentation |
 

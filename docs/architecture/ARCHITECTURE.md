@@ -43,7 +43,7 @@ Shared infrastructure: `audit_logs` (append-only), `outbox_events`, `idempotency
 
 ## Key decisions
 
-- ADR-0001 modular monolith · ADR-0002 stack (Fastify, node-postgres, SQL migrations) · ADR-0003 RLS tenant isolation · ADR-0004 money and immutable documents · ADR-0005 outbox · ADR-0006 global-first · ADR-0007 online payments through the seller's own gateway account · ADR-0008 recurring billing (schedules and subscriptions) · ADR-0009 customer portal · ADR-0010 reports · ADR-0011 dashboard · ADR-0012 notifications and automation.
+- ADR-0001 modular monolith · ADR-0002 stack (Fastify, node-postgres, SQL migrations) · ADR-0003 RLS tenant isolation · ADR-0004 money and immutable documents · ADR-0005 outbox · ADR-0006 global-first · ADR-0007 online payments through the seller's own gateway account · ADR-0008 recurring billing (schedules and subscriptions) · ADR-0009 customer portal · ADR-0010 reports · ADR-0011 dashboard · ADR-0012 notifications and automation · ADR-0013 checked API and event contracts.
 
 ## Ecosystem readiness
 
