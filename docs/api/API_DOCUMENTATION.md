@@ -180,3 +180,35 @@ Online payments are recorded as `method: "online"` with `reference` = the gatewa
 | `POST /subscriptions/{id}/bill-now` | `invoice:issue` | Runs the job's rules for this subscription now; returns the detail and `run` |
 
 A state change that is not allowed (resume an active subscription, cancel an ended one) returns 409 `invalid_state_transition`. Audit actions: `subscription_plan.created|updated|archived`, `subscription.created|updated|items_changed|paused|resumed|cancel_scheduled|cancel_unscheduled|cancelled|renewed|invoice_generated|cancelled_for_non_payment|paused_for_non_payment`. Outbox events: `subscription.created`, `subscription.cancelled`, `subscription.past_due`, plus `invoice.issued` for each invoice raised.
+
+## Endpoints (Phase 5d: customer portal, ADR-0009)
+
+Staff (normal session):
+
+| Endpoint | Permission | Notes |
+|---|---|---|
+| `GET /companies/{id}/portal-access` | `company:read` (scoped) | Contacts with access, active first: status, invited, last signed in, revoked |
+| `POST /contacts/{id}/portal-access` | `contact:write` + `receivable:read` + company visible | Gives access and emails an invitation link (7 days); for an active access, sends a new invitation. 422 without an email address; 409 for an archived contact |
+| `POST /portal-access/{id}/revoke` | same | Ends the access and every portal session at once. 409 if already revoked |
+| `GET /payments/{id}/receipt.pdf?download=1` | `payment:read` | Payment receipt PDF (completed payments) |
+
+Customer portal (`/portal/*`): authenticated by the `veyra_portal` cookie (path `/api/v1/portal`); state-changing requests need `X-CSRF-Token` equal to the `veyra_portal_csrf` cookie. Staff cookies are ignored here. A missing, expired (12 h), idle (60 min) or revoked session answers 401.
+
+| Endpoint | Notes |
+|---|---|
+| `POST /portal/sign-in/request` | `{email}`. Always 202 `{sent: true}`. Emails a 15-minute sign-in link to each active access with that address (at most 3 per 15 minutes). Sign-in rate limit per IP |
+| `POST /portal/sign-in` | `{token}` from the link. Uses the link once, starts a session, sets the cookies. 401 if expired, used or revoked |
+| `POST /portal/sign-out` | Ends the session and clears the cookies |
+| `GET /portal/me`, `PATCH /portal/me` | Seller, company and contact. PATCH accepts only `first_name`, `last_name`, `phone`, `job_title` (others: 422) |
+| `GET /portal/overview` | Outstanding and overdue per currency, open and overdue invoice counts, quotations awaiting an answer |
+| `GET /portal/invoices?status=all\|open\|paid` | Issued invoices of the customer; `status` shows `overdue` when past due |
+| `GET /portal/invoices/{id}`, `GET /portal/invoices/{id}/pdf?download=1` | Same view and PDF as the customer invoice link |
+| `POST /portal/invoices/{id}/pay` | Returns `{url, token}` of a fresh customer link with the pay page. 409 when nothing is due. Records no payment |
+| `GET /portal/quotations`, `GET /portal/quotations/{id}`, `GET /portal/quotations/{id}/pdf` | Quotations that were sent |
+| `POST /portal/quotations/{id}/accept` `{note?}`, `POST /portal/quotations/{id}/reject` `{reason, note?}` | Decision in the contact's name, channel `portal`. 409 if not open or expired |
+| `GET /portal/payments` | Completed payments with what they were applied to |
+| `GET /portal/payments/{id}/receipt.pdf` | Receipt PDF |
+| `GET /portal/credit-notes`, `GET /portal/credit-notes/{id}/pdf` | Issued credit notes |
+| `GET /portal/statement?from=&to=&currency=&format=json\|pdf` | Statement of account (default: this month) |
+
+Documents of other customers, drafts and void documents answer 404. Audit actions: `portal.access_granted`, `portal.invitation_resent`, `portal.access_revoked`, `portal.signed_in`, `portal.signed_out`, `invoice.portal_pay_link_created`, `quotation.accepted|rejected` (actor `portal_customer`), `contact.updated_by_customer`.

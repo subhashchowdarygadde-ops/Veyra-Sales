@@ -43,7 +43,11 @@ export async function createTestEnv(
 /** A tiny cookie-jar client so tests behave like a browser (session + CSRF cookies). */
 export class Client {
   private cookies = new Map<string, string>();
-  constructor(private readonly app: FastifyInstance) {}
+  /** `csrfCookie` is "veyra_portal_csrf" for a customer portal client. */
+  constructor(
+    private readonly app: FastifyInstance,
+    private readonly csrfCookie = "veyra_csrf",
+  ) {}
 
   async request(
     method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
@@ -52,7 +56,7 @@ export class Client {
   ): Promise<LightMyRequestResponse> {
     const headers: Record<string, string> = {};
     if (this.cookies.size) headers.cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
-    const csrf = this.cookies.get("veyra_csrf");
+    const csrf = this.cookies.get(this.csrfCookie);
     if (csrf && method !== "GET") headers["x-csrf-token"] = csrf;
     const res = await this.app.inject({
       method,
@@ -83,7 +87,7 @@ export class Client {
   }
 
   dropCsrf() {
-    this.cookies.delete("veyra_csrf");
+    this.cookies.delete(this.csrfCookie);
   }
 }
 

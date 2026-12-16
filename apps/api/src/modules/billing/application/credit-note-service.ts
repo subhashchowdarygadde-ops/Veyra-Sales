@@ -196,6 +196,14 @@ export class CreditNoteService {
     });
   }
 
+  /** Customer portal: an issued credit note of the signed-in customer, in the caller's transaction. */
+  async portalPdfData(tx: Tx, orgId: string, companyId: string, id: string) {
+    const cn = await loadCreditNote(tx, id);
+    if (cn.status === "draft" || cn.status === "void" || cn.company_id !== companyId)
+      throw notFound("Credit note");
+    return { creditNote: await this.detail(tx, id), settings: await loadBillingSettings(tx, orgId) };
+  }
+
   /** What can still be credited on each line of an invoice (for the credit-note form). */
   async creditable(ctx: RequestContext, invoiceId: string) {
     return withTenant(this.db, ctx.orgId, async (tx) => {

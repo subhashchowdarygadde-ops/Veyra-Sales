@@ -151,3 +151,15 @@ The down migration refuses while any gateway payment or refund exists.
 | Functions | `app_orgs_with_subscription_work()` (SECURITY DEFINER) lists organizations with live subscriptions for the job. |
 
 All five tables have forced RLS. The down migration refuses once any subscription invoice exists.
+
+## 0008_portal (Phase 5d, ADR-0009)
+
+| Table / change | Rules |
+|---|---|
+| `portal_access` | A customer contact's access: company, contact, `status` active/revoked, invited and last-invited times and inviter, `last_sign_in_at`, revoked time and by whom. One active access per contact (unique index). Trigger: company and contact never change, and a revoked access stays revoked. |
+| `portal_link_tokens` | One-time invitation (7 days) and sign-in (15 minutes) links: SHA-256 `token_hash` (unique, 32 bytes), `purpose`, `expires_at`, `used_at`. Trigger: `used_at` is set once; hash, access and expiry never change. The app role may update only `used_at`. |
+| `portal_sessions` | Portal sessions: SHA-256 `token_hash`, `expires_at` (12 hours), `last_seen_at` (idle limit 60 minutes, checked by the API), `revoked_at`, IP and user agent. The app role may update only `last_seen_at` and `revoked_at`. |
+| `quotations.decision_channel` | Adds `portal` to `internal` and `customer_link`. |
+| Functions | `app_portal_access_for_email(citext)`, `app_find_portal_link(bytea)`, `app_find_portal_session(bytea)` (SECURITY DEFINER): map an email address or a token hash to the organization and access or session id, without a tenant. |
+
+All three tables have forced RLS. The down migration turns `portal` decisions into `customer_link` before restoring the older constraint.

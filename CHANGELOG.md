@@ -6,6 +6,12 @@ All notable changes to VEYRA Sales. Format: [Keep a Changelog](https://keepachan
 
 ### Added
 
+- Customer portal (Phase 5d, ADR-0009):
+  - Sellers give a customer contact access from the customer's page (Customer portal panel: give access, resend, revoke). The contact gets an invitation email.
+  - Passwordless sign-in with one-time email links; separate portal sessions with their own cookie, CSRF value, 12-hour lifetime and 60-minute idle limit.
+  - Portal screens: overview of what is owed, invoices (view, PDF, pay online), quotations (view, PDF, accept or decline), payments with receipts, credit notes, statement (any period, PDF) and My details.
+  - Payment receipt PDF, also for staff (`GET /payments/{id}/receipt.pdf`).
+  - Migration `0008_portal`; quotation decisions can come from the portal.
 - Recurring billing (Phase 5c, ADR-0008):
   - Subscription plans.
   - Subscriptions: trials, terms that renew or expire, pause and resume (optionally on a date), cancellation now or at the end of the period, and proration of mid-period increases. Decreases apply without a refund.
@@ -21,6 +27,11 @@ All notable changes to VEYRA Sales. Format: [Keep a Changelog](https://keepachan
 - A local Stripe stand-in for API and browser tests (`apps/api/test/support/stripe-standin.ts`).
 
 ### Changed
+
+- The Issue invoice dialog leaves the issue date empty (the organization's today) instead of the browser's date, which could be a day ahead of the organization's timezone and was refused as a future date (found by E2E-GLB-003, Phase 5d).
+
+- Invoice, quotation, credit note, statement and payment services gained `portal*` methods that run in the portal's transaction and check the customer's company; the public invoice and quotation links use the same customer view as before (Phase 5d).
+- The audit writer accepts the `portal_customer` actor (Phase 5d).
 
 - The general payment reminder schedule skips subscription invoices that follow their subscription's own payment requests.
 - The invoice service can create, preview and issue invoices inside another module's transaction, and records the system as the actor when the background job does it.

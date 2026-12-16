@@ -124,6 +124,7 @@ describe("migrations (DB-MIG-001)", () => {
   it("round-trips every migration down and back up on a fresh database", async () => {
     const fresh = await freshDatabase("veyra_sales_migtest");
     const log = () => {};
+    expect(await migrateDown({ ownerUrl: fresh.owner, log })).toBe("0008_portal");
     expect(await migrateDown({ ownerUrl: fresh.owner, log })).toBe("0007_subscriptions");
     expect(await migrateDown({ ownerUrl: fresh.owner, log })).toBe("0006_online_payments");
     expect(await migrateDown({ ownerUrl: fresh.owner, log })).toBe("0005_global");
@@ -140,6 +141,7 @@ describe("migrations (DB-MIG-001)", () => {
       "0005_global",
       "0006_online_payments",
       "0007_subscriptions",
+      "0008_portal",
     ]);
   });
 });

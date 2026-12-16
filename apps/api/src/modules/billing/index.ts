@@ -5,7 +5,12 @@ export { CreditNoteService } from "./application/credit-note-service.js";
 export { ReceivablesService } from "./application/receivables-service.js";
 export { ReminderService } from "./application/reminder-service.js";
 export { BillingSettingsService } from "./application/settings-service.js";
-export { renderInvoicePdf, renderCreditNotePdf, renderStatementPdf } from "./application/pdf.js";
+export {
+  renderInvoicePdf,
+  renderCreditNotePdf,
+  renderStatementPdf,
+  renderReceiptPdf,
+} from "./application/pdf.js";
 export { billingRoutes } from "./presentation/routes.js";
 export {
   seedBillingDefaults,

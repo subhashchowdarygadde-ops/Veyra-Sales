@@ -83,6 +83,50 @@ async function loadPayment(tx: Tx, id: string, lock = false) {
   return rows[0];
 }
 
+/** What a payment receipt shows. Reversed payments have no receipt. */
+async function receiptData(tx: Tx, orgId: string, id: string, companyId: string | null) {
+  const p = await loadPayment(tx, id);
+  if (companyId && p.company_id !== companyId) throw notFound("Payment");
+  if (p.status !== "completed") throw notFound("Payment");
+  const { rows: allocations } = await tx.query<{
+    invoice_number: string;
+    issue_date: string;
+    amount: string;
+  }>(
+    `SELECT i.number AS invoice_number, i.issue_date, a.amount::text FROM payment_allocations a
+       JOIN invoices i ON i.id = a.invoice_id
+      WHERE a.payment_id = $1 AND a.reversed_at IS NULL ORDER BY a.created_at`,
+    [id],
+  );
+  const { rows: co } = await tx.query<{ name: string; legal_name: string | null; tax_id: string | null }>(
+    "SELECT name, legal_name, tax_id FROM companies WHERE id = $1",
+    [p.company_id],
+  );
+  const { rows: org } = await tx.query<{ display_name: string; legal_name: string | null; locale: string }>(
+    "SELECT display_name, legal_name, locale FROM organizations WHERE id = $1",
+    [orgId],
+  );
+  return {
+    receipt: {
+      number: p.number as string,
+      payment_date: p.payment_date as string,
+      amount: p.amount as string,
+      currency: p.currency as string,
+      method: p.method as string,
+      reference: (p.reference as string | null) ?? null,
+      gateway_provider: (p.gateway_provider as string | null) ?? null,
+      amount_refunded: p.amount_refunded as string,
+      unallocated: p.unallocated as string,
+      allocations,
+    },
+    customer: co[0]!,
+    organization: org[0]!,
+    settings: await loadBillingSettings(tx, orgId),
+  };
+}
+
+export type ReceiptData = Awaited<ReturnType<typeof receiptData>>;
+
 function assertDate(value: string, today: string, field: string) {
   if (value > today)
     throw validation("The date is in the future", [
@@ -413,6 +457,19 @@ export class PaymentService {
       (await loadGrants(tx, ctx.memberId)).require("payment:read");
       return this.detail(tx, id);
     });
+  }
+
+  /** Data for a payment receipt PDF (staff). */
+  async receiptData(ctx: RequestContext, id: string) {
+    return withTenant(this.db, ctx.orgId, async (tx) => {
+      (await loadGrants(tx, ctx.memberId)).require("payment:read");
+      return receiptData(tx, ctx.orgId, id, null);
+    });
+  }
+
+  /** Customer portal: a receipt for one of the signed-in customer's payments. */
+  portalReceiptData(tx: Tx, orgId: string, companyId: string, id: string) {
+    return receiptData(tx, orgId, id, companyId);
   }
 
   /** Record money received, optionally allocating it to invoices in the same step (scenario 4). */

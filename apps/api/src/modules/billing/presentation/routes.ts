@@ -12,6 +12,7 @@ import {
   renderInvoicePdf,
   renderStatementPdf,
   type StatementData,
+  renderReceiptPdf,
 } from "../application/pdf.js";
 import type { ReceivablesService } from "../application/receivables-service.js";
 import type { ReminderService } from "../application/reminder-service.js";
@@ -419,6 +420,19 @@ export const billingRoutes: FastifyPluginAsync<BillingRouteDeps> = async (app, d
   );
   r.get("/payments/:id", { schema: { tags, params: IdParams } }, async (req) =>
     ok(req, await deps.payments.get(requireTenant(req), req.params.id)),
+  );
+  r.get(
+    "/payments/:id/receipt.pdf",
+    { schema: { tags, params: IdParams, querystring: z.object({ download: z.enum(["1"]).optional() }) } },
+    async (req, reply) => {
+      const data = await deps.payments.receiptData(requireTenant(req), req.params.id);
+      return sendPdf(
+        reply,
+        await renderReceiptPdf(data),
+        fileName(data.receipt.number, "receipt"),
+        Boolean(req.query.download),
+      );
+    },
   );
   r.post(
     "/payments/:id/allocations",

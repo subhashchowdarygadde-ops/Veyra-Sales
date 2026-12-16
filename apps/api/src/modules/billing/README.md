@@ -12,4 +12,6 @@ Invoices, payments received, credit notes, receivables (ageing and statements), 
 - `createDraftInTx`, `previewInTx` and `issueDraftInTx` let the subscription module raise and issue invoices inside its own transaction, as the system actor.
 - Rules that must not be broken: issued documents are immutable (DB triggers); the ledger is append-only (reversals stamp dates); "overdue" is derived, never stored; money is decimal strings end to end.
 
+- Customer portal (ADR-0009): `portalView`, `portalPdfData` and `portalPayLink` on invoices, `portalReceiptData` on payments, `portalPdfData` on credit notes and `portalStatement` on receivables take the customer's company id, check it, and run in the portal's transaction. `renderReceiptPdf` prints payment receipts (also `GET /payments/{id}/receipt.pdf`).
+
 Tests: `apps/api/test/billing.test.ts`, `database/tests/billing-schema.test.ts`, `packages/money/test/credit.test.ts`, `apps/web/tests/billing.spec.ts`.

@@ -1178,75 +1178,108 @@ export class InvoiceService {
   /** The customer's view: the issued snapshot, payment status and payments received. */
   async publicView(token: string) {
     const { orgId, invoiceId } = await this.resolveShare(token);
-    return withTenant(this.db, orgId, async (tx) => {
-      const today = await orgToday(tx, this.clock.now());
-      const inv = await loadInvoiceWithItems(tx, invoiceId, today);
-      if (inv.status === "draft" || inv.status === "void") throw notFound("Invoice");
-      const settings = await loadBillingSettings(tx, orgId);
-      const { rows: payments } = await tx.query(
-        `SELECT p.payment_date, p.method, a.amount::text FROM payment_allocations a JOIN payments p ON p.id = a.payment_id
+    return withTenant(this.db, orgId, (tx) => this.customerView(tx, orgId, invoiceId, null));
+  }
+
+  /**
+   * What a customer may see of an invoice (customer link and portal). With `companyId`, the
+   * invoice must belong to that customer, otherwise it does not exist for the caller.
+   */
+  private async customerView(tx: Tx, orgId: string, invoiceId: string, companyId: string | null) {
+    const today = await orgToday(tx, this.clock.now());
+    const inv = await loadInvoiceWithItems(tx, invoiceId, today);
+    if (inv.status === "draft" || inv.status === "void") throw notFound("Invoice");
+    if (companyId && inv.company_id !== companyId) throw notFound("Invoice");
+    const settings = await loadBillingSettings(tx, orgId);
+    const { rows: payments } = await tx.query(
+      `SELECT p.payment_date, p.method, a.amount::text FROM payment_allocations a JOIN payments p ON p.id = a.payment_id
           WHERE a.invoice_id = $1 AND a.reversed_at IS NULL ORDER BY p.payment_date`,
-        [invoiceId],
-      );
-      const { rows: credits } = await tx.query(
-        `SELECT cn.number, c.applied_on, c.amount::text FROM credit_applications c JOIN credit_notes cn ON cn.id = c.credit_note_id
+      [invoiceId],
+    );
+    const { rows: credits } = await tx.query(
+      `SELECT cn.number, c.applied_on, c.amount::text FROM credit_applications c JOIN credit_notes cn ON cn.id = c.credit_note_id
           WHERE c.invoice_id = $1 ORDER BY c.applied_on`,
-        [invoiceId],
-      );
-      const { rows: org } = await tx.query("SELECT display_name FROM organizations WHERE id = $1", [orgId]);
-      return {
-        organization: org[0]!.display_name,
-        number: inv.number,
-        status: inv.effective_status,
-        issue_date: inv.issue_date,
-        due_date: inv.due_date,
-        currency: inv.currency,
-        prices_include_tax: inv.prices_include_tax,
-        exchange_rate: inv.exchange_rate,
-        tax_regime: inv.tax_regime,
-        tax_treatment: inv.tax_treatment,
-        place_of_supply_region: inv.place_of_supply_region,
-        place_of_supply_country: inv.place_of_supply_country,
-        reverse_charge: inv.reverse_charge,
-        late_fee: inv.late_fee,
-        supplier: inv.supplier,
-        customer: inv.customer,
-        items: inv.items.map(
-          ({
-            tax_category_id: _t,
-            product_id: _p,
-            id: _i,
-            source_item_id: _s,
-            ...it
-          }: Record<string, unknown>) => it,
-        ),
-        subtotal: inv.subtotal,
-        discount_total: inv.discount_total,
-        taxable_total: inv.taxable_total,
-        tax_totals: inv.tax_totals,
-        tax_total: inv.tax_total,
-        round_off: inv.round_off,
-        grand_total: inv.grand_total,
-        amount_paid: inv.amount_paid,
-        credits_applied: inv.credits_applied,
-        balance_due: inv.balance_due,
-        terms: inv.terms,
-        notes: inv.notes,
-        payment_instructions: settings.payment_instructions,
-        payments,
-        credits,
-      };
-    });
+      [invoiceId],
+    );
+    const { rows: org } = await tx.query("SELECT display_name FROM organizations WHERE id = $1", [orgId]);
+    return {
+      organization: org[0]!.display_name,
+      number: inv.number,
+      status: inv.effective_status,
+      issue_date: inv.issue_date,
+      due_date: inv.due_date,
+      currency: inv.currency,
+      prices_include_tax: inv.prices_include_tax,
+      exchange_rate: inv.exchange_rate,
+      tax_regime: inv.tax_regime,
+      tax_treatment: inv.tax_treatment,
+      place_of_supply_region: inv.place_of_supply_region,
+      place_of_supply_country: inv.place_of_supply_country,
+      reverse_charge: inv.reverse_charge,
+      late_fee: inv.late_fee,
+      supplier: inv.supplier,
+      customer: inv.customer,
+      items: inv.items.map(
+        ({
+          tax_category_id: _t,
+          product_id: _p,
+          id: _i,
+          source_item_id: _s,
+          ...it
+        }: Record<string, unknown>) => it,
+      ),
+      subtotal: inv.subtotal,
+      discount_total: inv.discount_total,
+      taxable_total: inv.taxable_total,
+      tax_totals: inv.tax_totals,
+      tax_total: inv.tax_total,
+      round_off: inv.round_off,
+      grand_total: inv.grand_total,
+      amount_paid: inv.amount_paid,
+      credits_applied: inv.credits_applied,
+      balance_due: inv.balance_due,
+      terms: inv.terms,
+      notes: inv.notes,
+      payment_instructions: settings.payment_instructions,
+      payments,
+      credits,
+    };
   }
 
   async publicPdfData(token: string) {
     const { orgId, invoiceId } = await this.resolveShare(token);
-    return withTenant(this.db, orgId, async (tx) => {
-      const today = await orgToday(tx, this.clock.now());
-      const invoice = await loadInvoiceWithItems(tx, invoiceId, today);
-      if (invoice.status === "draft" || invoice.status === "void") throw notFound("Invoice");
-      return { invoice, settings: await loadBillingSettings(tx, orgId) };
-    });
+    return withTenant(this.db, orgId, (tx) => this.customerPdfData(tx, orgId, invoiceId, null));
+  }
+
+  private async customerPdfData(tx: Tx, orgId: string, invoiceId: string, companyId: string | null) {
+    const today = await orgToday(tx, this.clock.now());
+    const invoice = await loadInvoiceWithItems(tx, invoiceId, today);
+    if (invoice.status === "draft" || invoice.status === "void") throw notFound("Invoice");
+    if (companyId && invoice.company_id !== companyId) throw notFound("Invoice");
+    return { invoice, settings: await loadBillingSettings(tx, orgId) };
+  }
+
+  // ------------------------------------------------------------------ customer portal
+  // The portal module has already resolved the signed-in contact's organization and company; these
+  // run in the caller's tenant transaction and only answer for that company's issued invoices.
+  portalView(tx: Tx, orgId: string, companyId: string, invoiceId: string) {
+    return this.customerView(tx, orgId, invoiceId, companyId);
+  }
+
+  portalPdfData(tx: Tx, orgId: string, companyId: string, invoiceId: string) {
+    return this.customerPdfData(tx, orgId, invoiceId, companyId);
+  }
+
+  /** A fresh customer link for paying online from the portal (the pay page works on links). */
+  async portalPayLink(tx: Tx, orgId: string, companyId: string, invoiceId: string) {
+    const today = await orgToday(tx, this.clock.now());
+    const inv = await loadInvoice(tx, invoiceId, today);
+    if (inv.status === "draft" || inv.status === "void" || inv.company_id !== companyId)
+      throw notFound("Invoice");
+    if (!new Decimal(inv.balance_due).greaterThan(0))
+      throw new AppError("invalid_state_transition", "This invoice has nothing left to pay");
+    const link = await createInvoiceShareLink(tx, orgId, invoiceId, null, this.clock.now());
+    return { url: publicInvoiceUrl(this.webPublicUrl, link.token), token: link.token };
   }
 }
 
