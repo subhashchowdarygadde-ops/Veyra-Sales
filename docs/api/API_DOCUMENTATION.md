@@ -212,3 +212,20 @@ Customer portal (`/portal/*`): authenticated by the `veyra_portal` cookie (path 
 | `GET /portal/statement?from=&to=&currency=&format=json\|pdf` | Statement of account (default: this month) |
 
 Documents of other customers, drafts and void documents answer 404. Audit actions: `portal.access_granted`, `portal.invitation_resent`, `portal.access_revoked`, `portal.signed_in`, `portal.signed_out`, `invoice.portal_pay_link_created`, `quotation.accepted|rejected` (actor `portal_customer`), `contact.updated_by_customer`.
+
+## Endpoints (Phase 6a: reports, ADR-0010)
+
+| Endpoint | Permission | Notes |
+|---|---|---|
+| `GET /reports` | `report:read` | The 12 reports with `key`, `title`, `category` (Sales or Billing) and `available` for the caller |
+| `GET /reports/{key}` | `report:read` + the report's data permission | Query: `from`, `to` (YYYY-MM-DD; default the 1st of this month to today), `owner_member_id`, `company_id`, `currency`, `status`, `group_by` (`owner`, `source` or `lost_reason`, for win/loss), `pipeline_id`, `format=json\|csv`. Returns `{key, title, description, period, columns[{key,label,type}], rows, totals, link?, notes}`. 404 for an unknown key, 403 without the data permission, 422 when `from` is after `to` |
+
+Report keys and data permissions:
+- `lead_sources` and `lead_conversion`: `lead:read`.
+- `pipeline`, `win_loss` and `sales_performance`: `deal:read`.
+- `quotation_conversion`: `quotation:read`.
+- `invoice_register` and `recurring_billing`: `invoice:read`. In the invoice register, `status` filters by status, including `overdue`.
+- `payment_register`: `payment:read`. Here `status` filters by payment method.
+- `receivables`, `ageing` and `customer_revenue`: `receivable:read`. Receivables and ageing are as of `to`.
+
+Rows are limited to the caller's record scope. Totals are one row per currency. CSV (`format=csv`) has the column labels as headers, then the rows and the totals, and writes the audit action `report.exported`.
