@@ -6,6 +6,11 @@ All notable changes to VEYRA Sales. Format: [Keep a Changelog](https://keepachan
 
 ### Added
 
+- Role-aware dashboard (Phase 6b, ADR-0011):
+  - Sales metrics: total, new and qualified leads, conversion, open deals, pipeline and weighted value, deals won and lost, win rate, average deal size and sales cycle.
+  - Billing metrics: invoices issued, paid, partly paid, unpaid and overdue; invoiced, collected, outstanding and overdue amounts per currency.
+  - Action center: overdue invoices, invoices due within 7 days, quotations awaiting an answer, deals without a next step, deals with no activity for 14 days, and deals won in the last 7 days.
+  - Filters for period, owner, team and pipeline. Each role sees only the blocks and records it may read. Tiles link to the matching report.
 - Reports (Phase 6a, ADR-0010):
   - 12 reports: lead source, lead conversion, sales pipeline, deal win/loss, sales performance, quotation conversion, invoice register, payment register, outstanding receivables, ageing, customer revenue and recurring billing.
   - Date ranges in the organization's timezone, filters (owner, customer, currency, status or method, pipeline, grouping), totals per currency, links from rows to the record, and audited CSV export.

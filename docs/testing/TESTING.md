@@ -80,3 +80,14 @@ E2E-PRT-001 runs the whole journey in two browsers (seller and customer). It rea
 4. CSV has label headers, rows then totals, and writes `report.exported` to the audit log.
 
 E2E-RPT-001 runs the catalogue, the invoice register (totals, status filter, CSV download, drill-down to the invoice) and customer revenue in the browser.
+
+## Dashboard
+
+`apps/api/test/dashboard.test.ts` (DSH-*) creates leads, deals in two currencies, invoices, payments, quotations and activities, sets the creation times that PostgreSQL stamps itself, and checks every figure against hand-worked values. It moves the `TestClock` to check overdue amounts, deals going quiet, lapsed quotations and the end of "recently won". Cases every change to the dashboard must keep passing:
+
+1. A block the role cannot read is `null` (a billing executive gets no lead or deal figures).
+2. A sales rep sees only their own records, and an owner or team filter cannot widen that.
+3. Period figures change with the dates; today figures (pipeline, outstanding, action lists) do not.
+4. Amounts stay per currency.
+
+E2E-DSH-001 checks the tiles, the action center, the period filter and a drill-down from the action center in the browser.

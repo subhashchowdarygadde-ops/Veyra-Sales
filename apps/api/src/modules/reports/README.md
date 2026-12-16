@@ -1,5 +1,7 @@
 # Reports module
 
+Also holds the role-aware dashboard (`application/dashboard-service.ts`, ADR-0011): `GET /dashboard` returns sales and billing metrics and the action lists, each present only with its read permission and limited to the caller's record scope.
+
 The 12 reports of spec Module N (ADR-0010): lead source, lead conversion, pipeline, win/loss, sales performance, quotation conversion, invoice register, payment register, outstanding receivables, ageing, customer revenue and recurring billing.
 
 - Public API: `index.ts` (`ReportService`, `REPORTS`, `reportCsv`, `reportRoutes`). It reads through CRM's record-scope helpers, billing's `ReceivablesService` and subscription's `schedule` helpers. Nothing depends on it except `app.ts`.
@@ -14,4 +16,4 @@ The 12 reports of spec Module N (ADR-0010): lead source, lead conversion, pipeli
   - Money stays a decimal string, rounded to the currency's minor units.
   - Every CSV export is audited.
 
-Tests: `apps/api/test/reports.test.ts` (RPT-*), `apps/web/tests/reports.spec.ts` (E2E-RPT-001).
+Tests: `apps/api/test/reports.test.ts` (RPT-_), `apps/api/test/dashboard.test.ts` (DSH-_), `apps/web/tests/reports.spec.ts` (E2E-RPT-001), `apps/web/tests/dashboard.spec.ts` (E2E-DSH-001).

@@ -3,7 +3,7 @@
 Statuses: Not Started · Planned · In Progress · Implemented · Testing · Verified · Blocked
 "Verified" means tests were executed and passed. Test evidence: `docs/testing/TEST_REPORT.md`.
 
-Last updated: 16 Dec 2026 (Phase 6a)
+Last updated: 16 Dec 2026 (Phase 6b)
 
 ## Phase 0: Discovery and blueprint: Implemented (awaiting product-owner review)
 
@@ -107,13 +107,13 @@ Out of scope for the MVP: multiple legal entities, e-invoicing, automatic US tax
 
 ## Phase 6: Analytics and automation: In Progress
 
-| Part                                                                                                                     | Status                                         | Evidence                                                   |
-| ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- | ---------------------------------------------------------- |
-| 6a Reports (12 reports of Module N with filters, date ranges, totals per currency, drill-down links, audited CSV export) | Implemented; verified by API and browser tests | `apps/api/test/reports.test.ts` (6), E2E-RPT-001, ADR-0010 |
-| 6b Role-aware dashboard (Module A)                                                                                       | Planned                                        | —                                                          |
-| 6c Notifications, reminders and workflow automation                                                                      | Planned                                        | —                                                          |
+| Part                                                                                                                               | Status                                         | Evidence                                                     |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------ |
+| 6a Reports (12 reports of Module N with filters, date ranges, totals per currency, drill-down links, audited CSV export)           | Implemented; verified by API and browser tests | `apps/api/test/reports.test.ts` (6), E2E-RPT-001, ADR-0010   |
+| 6b Role-aware dashboard (sales and billing metrics, action center, period, owner, team and pipeline filters, blocks by permission) | Implemented; verified by API and browser tests | `apps/api/test/dashboard.test.ts` (3), E2E-DSH-001, ADR-0011 |
+| 6c Notifications, reminders and workflow automation                                                                                | Planned                                        | —                                                            |
 
-Known limitations (6a): no charts, scheduled reports or exchange-rate conversion; reports read live tables with no pre-aggregation.
+Known limitations (6a, 6b): no charts, scheduled reports or exchange-rate conversion; reports and the dashboard read live tables with no pre-aggregation; dashboard thresholds (14 days quiet, 7 days due soon, 7 days recently won) are fixed for now.
 
 ## Phase 7
 
