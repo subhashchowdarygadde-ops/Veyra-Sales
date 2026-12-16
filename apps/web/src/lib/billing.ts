@@ -1,7 +1,7 @@
 import type { CountryPack } from "@veyra-sales/country-packs";
 import type { Tone } from "@/components/ui";
 import { en } from "@/i18n/en";
-import { minorUnits } from "./format";
+import { minorUnits, todayInOrg } from "./format";
 import type { DocEvent, DocItem, DocTotals, TaxAmount, TaxComponent } from "./sales";
 
 /** Billing types as the API returns them. Money values are decimal strings. */
@@ -391,9 +391,7 @@ export const moneyPattern = (currency: string) => {
   return new RegExp(`^\\d{1,14}${units ? `(\\.\\d{1,${units}})?` : ""}$`);
 };
 
-/** Today's date (YYYY-MM-DD) in the browser's timezone. */
+/** Today's date (YYYY-MM-DD) in the organization's timezone (see todayInOrg). */
 export function todayIso(): string {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return todayInOrg();
 }

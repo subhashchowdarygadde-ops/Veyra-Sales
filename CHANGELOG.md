@@ -89,6 +89,8 @@ All notable changes to VEYRA Sales. Format: [Keep a Changelog](https://keepachan
 
 ### Fixed
 
+- Default dates in the web app (credit note, payment, refund, statement and ageing dates) now follow the organization's timezone, not the browser's; near midnight they could be a day off and be refused.
+
 - The deals board added deal values in different currencies together.
 - Deal products rounded every currency to 2 decimals (wrong for JPY).
 
