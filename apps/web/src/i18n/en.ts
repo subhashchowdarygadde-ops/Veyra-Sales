@@ -23,6 +23,8 @@ export const en = {
     products: "Products",
     salesReport: "Sales report",
     reports: "Reports",
+    notifications: "Notifications",
+    automation: "Automation",
     invoices: "Invoices",
     payments: "Payments",
     onlinePayments: "Online payments",

@@ -246,3 +246,17 @@ The blocks:
   - `invoices_due_soon` and `overdue_invoices` need `invoice:read`.
 
 Every block is limited to the caller's record scope. The owner, team and pipeline filters only narrow it. The pipeline filter applies to deals.
+
+## Endpoints (Phase 6c: notifications and automation, ADR-0012)
+
+| Endpoint | Permission | Notes |
+|---|---|---|
+| `GET /notifications?unread=true\|false&cursor=&limit=` | Any member (own only) | Newest first, cursor pages (`meta.has_more`, `meta.next_cursor`). Items: `id, rule_key, title, body, link_path, created_at, read_at` |
+| `GET /notifications/unread-count` | Any member | `{unread}` |
+| `POST /notifications/{id}/read` | Recipient only | Idempotent. 404 for anyone else's |
+| `POST /notifications/read-all` | Any member | `{marked}`; audited |
+| `GET /automation/rules` | `org:read` | The 9 built-in rules with `title, description, kind (event\|scheduled), recipients, enabled, email, days, days_label` |
+| `PATCH /automation/rules/{key}` | `org:manage` | `{enabled?, email?, days?}` (days 1–365, only on rules that have days). Audited as `automation_rule.updated` |
+| `POST /automation/run` | `org:manage` | Runs the rules now for this organization: `{events, notifications, emails, errors}` |
+
+New outbox events: `lead.assigned` and `deal.assigned` (`{from, to}` member ids) when a lead's or deal's owner changes.

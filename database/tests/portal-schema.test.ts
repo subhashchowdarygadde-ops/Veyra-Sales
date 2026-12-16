@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import pg from "pg";
 import { beforeAll, describe, expect, it } from "vitest";
 import { migrateDown, migrateUp } from "../scripts/migrator.js";
-import { asTenant, freshDatabase, seedOrg } from "./helpers.js";
+import { asTenant, freshDatabase, revertTo, seedOrg } from "./helpers.js";
 
 /** Schema-level guarantees of migration 0008 (customer portal). The API tests cover behaviour. */
 let urls: { owner: string; app: string };
@@ -158,6 +158,7 @@ describe("portal schema (0008)", () => {
     } finally {
       await c.end();
     }
+    await revertTo(urls.owner, "0008_portal");
     expect(await migrateDown({ ownerUrl: urls.owner, log: () => {} })).toBe("0008_portal");
     await migrateUp({ ownerUrl: urls.owner, appPassword: "test-app-password", log: () => {} });
   });

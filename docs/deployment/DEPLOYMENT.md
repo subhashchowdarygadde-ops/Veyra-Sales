@@ -45,6 +45,8 @@ RDS automated backups + PITR; quarterly restore drill into staging with document
 
 The customer portal (Phase 5d) depends on this: customers sign in only through emailed links, so with `EMAIL_TRANSPORT=none` nobody can sign in to the portal. Links point at `WEB_PUBLIC_URL`, which must be the public HTTPS address of the web app. Portal cookies are `Secure` in production.
 
+The same worker runs the automation rules every 5 minutes (ADR-0012): new outbox events and scheduled checks become in-app notifications, and email copies for rules where an owner turned them on. Email copies need `EMAIL_TRANSPORT=smtp`; in-app notifications do not.
+
 The email worker claims messages with `SKIP LOCKED`, so a second worker would not double-send, but reminders should still run on one task. Failed sends retry after 1, 5, 30, 120 and 360 minutes. SES bounce and complaint notifications are not processed yet.
 
 ## Online payments (Phase 5a)

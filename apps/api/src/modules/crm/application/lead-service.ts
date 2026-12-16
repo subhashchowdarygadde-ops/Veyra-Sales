@@ -369,6 +369,13 @@ export class LeadService {
           entityId: id,
           changes,
         });
+        if (changes.owner_member_id)
+          await enqueueEvent(tx, ctx, {
+            type: "lead.assigned",
+            subjectType: "lead",
+            subjectId: id,
+            data: { lead_id: id, from: changes.owner_member_id.from, to: changes.owner_member_id.to },
+          });
         if (changes.status)
           await enqueueEvent(tx, ctx, {
             type: "lead.status_changed",
