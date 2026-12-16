@@ -1,4 +1,5 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -96,6 +97,31 @@ export async function snapshot(url: string): Promise<TableCheck[]> {
   });
 }
 
+/** Major version of a pg_dump or pg_restore binary, from its --version output. */
+function toolMajor(cmd: string): number {
+  const out = execFileSync(cmd, ["--version"], { encoding: "utf8" });
+  const m = /(\d+)(?:\.\d+)?/.exec(out);
+  if (!m) throw new Error(`cannot read the version of ${cmd}: ${out.trim()}`);
+  return Number(m[1]);
+}
+
+/**
+ * Picks the client tool matching the server's major version. A newer pg_dump writes settings an
+ * older server rejects on restore (pg_dump 17 emits transaction_timeout, unknown to PostgreSQL 16),
+ * and an older one refuses a newer server. Debian and Ubuntu install each version under
+ * /usr/lib/postgresql/<major>/bin; otherwise the tool on PATH must already match.
+ */
+export function pgTool(name: "pg_dump" | "pg_restore", serverMajor: number): string {
+  const versioned = `/usr/lib/postgresql/${serverMajor}/bin/${name}`;
+  const cmd = existsSync(versioned) ? versioned : name;
+  const major = toolMajor(cmd);
+  if (major !== serverMajor)
+    throw new Error(
+      `${cmd} is version ${major} but the server is PostgreSQL ${serverMajor}: install the matching client tools (for example postgresql-client-${serverMajor})`,
+    );
+  return cmd;
+}
+
 const urlFor = (base: string, db: string) => {
   const u = new URL(base);
   u.pathname = `/${db}`;
@@ -124,11 +150,14 @@ export async function runDrill(o: DrillOptions): Promise<DrillReport> {
   const file = join(dir, "backup.dump");
   try {
     const before = await snapshot(o.sourceUrl);
+    const serverMajor = await withClient(o.sourceUrl, async (c) =>
+      Math.floor(Number((await c.query("SHOW server_version_num")).rows[0].server_version_num) / 10000),
+    );
 
     log(`Backing up ${source.pathname.slice(1)} ...`);
     let t = performance.now();
     await run(
-      o.pgDump ?? "pg_dump",
+      o.pgDump ?? pgTool("pg_dump", serverMajor),
       [...conn(source.pathname.slice(1)), "--format=custom", "--file", file],
       env,
     );
@@ -139,7 +168,7 @@ export async function runDrill(o: DrillOptions): Promise<DrillReport> {
     await resetDatabase(targetUrl);
     t = performance.now();
     await run(
-      o.pgRestore ?? "pg_restore",
+      o.pgRestore ?? pgTool("pg_restore", serverMajor),
       [...conn(o.targetDb), "--exit-on-error", "--single-transaction", file],
       env,
     );

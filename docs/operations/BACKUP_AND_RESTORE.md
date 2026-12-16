@@ -104,3 +104,12 @@ undo for deleted records; archived records can be restored in the application.
 | Monthly | Logical backup to S3 (scheduled ECS task running `pg_dump` as `veyra_backup`) | Automated |
 | Quarterly | Full restore drill on staging from a production snapshot, with the checks above | Engineering |
 | After any migration that changes security (row-level security, roles, audit) | Drill on staging | Engineering |
+
+## Client tool versions
+
+`pg_dump` and `pg_restore` must have the same major version as the server. A newer `pg_dump`
+writes settings an older server rejects on restore (version 17 writes `transaction_timeout`, which
+PostgreSQL 16 does not know), and an older one refuses a newer server. The drill uses
+`/usr/lib/postgresql/<server major>/bin` when it exists and otherwise stops with a clear message if
+the tools on `PATH` do not match. CI installs `postgresql-client-16` for this reason; when RDS is
+upgraded to a new major version, upgrade the backup task's client tools with it.
