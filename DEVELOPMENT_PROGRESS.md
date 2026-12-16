@@ -3,7 +3,7 @@
 Statuses: Not Started · Planned · In Progress · Implemented · Testing · Verified · Blocked
 "Verified" means tests were executed and passed. Test evidence: `docs/testing/TEST_REPORT.md`.
 
-Last updated: 16 Dec 2026 (Phase 5b)
+Last updated: 16 Dec 2026 (Phase 5c)
 
 ## Phase 0: Discovery and blueprint: Implemented (awaiting product-owner review)
 
@@ -98,12 +98,12 @@ Out of scope for the MVP: multiple legal entities, e-invoicing, automatic US tax
 
 ## Phase 5: Advanced billing and payments: In Progress
 
-| Part                                                                                                                                                               | Status                                                                                  | Evidence                                                            |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| 5a Online payments with Stripe (gateway adapter, encrypted keys, hosted checkout, signed webhooks, duplicate protection, reconciliation, retries, gateway refunds) | Implemented; verified against a local Stripe stand-in, not yet against Stripe test mode | `apps/api/test/online-payments.test.ts` (14), E2E-PAY-001, ADR-0007 |
-| 5b Razorpay adapter (Payment Links, key id + secret, signed webhooks, refunds, INR routing when both gateways are connected)                                    | Implemented; verified against a local Razorpay stand-in, not yet against Razorpay test mode | `apps/api/test/razorpay-payments.test.ts` (8), E2E-PAY-002, ADR-0007 §10 |
-| 5c Recurring invoice schedules and subscriptions                                                                                                                   | Not Started                                                                             |                                                                     |
-| 5d Customer portal                                                                                                                                                 | Not Started                                                                             | Single-invoice link exists since Phase 4                            |
+| Part                                                                                                                                                                                      | Status                                                                                                             | Evidence                                                                                                            |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| 5a Online payments with Stripe (gateway adapter, encrypted keys, hosted checkout, signed webhooks, duplicate protection, reconciliation, retries, gateway refunds)                        | Implemented; verified against a local Stripe stand-in, not yet against Stripe test mode                            | `apps/api/test/online-payments.test.ts` (14), E2E-PAY-001, ADR-0007                                                 |
+| 5b Razorpay adapter (Payment Links, key id + secret, signed webhooks, refunds, INR routing when both gateways are connected)                                                              | Implemented; verified against a local Razorpay stand-in, not yet against Razorpay test mode                        | `apps/api/test/razorpay-payments.test.ts` (8), E2E-PAY-002, ADR-0007 §10                                            |
+| 5c Recurring invoice schedules and subscriptions (plans, trials, terms and renewal, pause and resume, cancellation, proration, failed-payment follow-up, billing history, background job) | Implemented; verified by API, database and browser tests. No automatic card or UPI Autopay charging (ADR-0008 §13) | `apps/api/test/subscriptions.test.ts` (15), `database/tests/subscription-schema.test.ts` (4), E2E-SUB-001, ADR-0008 |
+| 5d Customer portal                                                                                                                                                                        | Not Started                                                                                                        | Single-invoice link exists since Phase 4                                                                            |
 
 ## Phases 6–7
 

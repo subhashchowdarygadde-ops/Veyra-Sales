@@ -8,7 +8,8 @@ Invoices, payments received, credit notes, receivables (ageing and statements), 
 - `credit-note-service.ts`: creditable amounts per line, create, issue (applies to the invoice by default), apply, refund, void. Tax comes from `packages/money` `calculateCreditNote`.
 - `billing-common.ts`: `settleInvoice` recomputes an invoice's paid, credited, balance and status from the ledger in the same transaction; `lockInvoices` locks in id order.
 - `receivables-service.ts`: ageing and statements as of a date, from ledger dates.
-- `reminder-service.ts`: daily scheduled reminders; `jobs.ts` runs it and the email worker when `JOBS_ENABLED=true`.
+- `reminder-service.ts`: daily scheduled reminders; `jobs.ts` runs it and the email worker when `JOBS_ENABLED=true`. It skips invoices raised by a subscription with dunning retry days, because the subscription's dunning sends those requests (ADR-0008).
+- `createDraftInTx`, `previewInTx` and `issueDraftInTx` let the subscription module raise and issue invoices inside its own transaction, as the system actor.
 - Rules that must not be broken: issued documents are immutable (DB triggers); the ledger is append-only (reversals stamp dates); "overdue" is derived, never stored; money is decimal strings end to end.
 
 Tests: `apps/api/test/billing.test.ts`, `database/tests/billing-schema.test.ts`, `packages/money/test/credit.test.ts`, `apps/web/tests/billing.spec.ts`.

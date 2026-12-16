@@ -1,6 +1,6 @@
 import type { FastifyBaseLogger } from "fastify";
 import type { AppConfig } from "./config/env.js";
-import { onlinePaymentsFor } from "./app.js";
+import { onlinePaymentsFor, subscriptionsFor } from "./app.js";
 import { ReminderService } from "./modules/billing/index.js";
 import type { Clock } from "./shared/clock.js";
 import type { Db } from "./shared/db.js";
@@ -44,6 +44,20 @@ export function startBackgroundJobs(config: AppConfig, db: Db, clock: Clock, log
         .catch((err) => log.error({ err }, "payment reminders failed"));
     }, 5 * 60_000),
   );
+  // Recurring billing: raise due invoices, renewals, expiries and payment requests, every 15 minutes
+  // (each organization's "today" is its own timezone's date; a period is invoiced once).
+  const subscriptions = subscriptionsFor(config, db, clock);
+  let billingRunning = false;
+  const runBilling = () => {
+    if (billingRunning) return;
+    billingRunning = true;
+    subscriptions
+      .runDue()
+      .then((r) => r.subscriptions > 0 && log.info(r, "recurring billing"))
+      .catch((err) => log.error({ err }, "recurring billing failed"))
+      .finally(() => (billingRunning = false));
+  };
+  timers.push(setInterval(runBilling, 15 * 60_000));
   // Online payments: retry webhook events that failed and read back checkouts with no news.
   const { online } = onlinePaymentsFor(config, db, clock);
   let gatewayRunning = false;

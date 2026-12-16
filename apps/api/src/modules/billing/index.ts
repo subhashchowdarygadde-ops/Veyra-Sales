@@ -15,5 +15,9 @@ export {
   amountIn,
   publicInvoiceUrl,
   billingEmailFor,
+  createInvoiceShareLink,
+  queueEmail,
+  orgDisplayName,
 } from "./application/billing-common.js";
+export { formatAmountWithCode, type EmailInput } from "./application/invoice-service.js";
 export { recordPaymentTx, type GatewayPaymentSource } from "./application/payment-service.js";

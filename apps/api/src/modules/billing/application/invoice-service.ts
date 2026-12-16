@@ -1,7 +1,7 @@
 import { Decimal, financialYearOf } from "@veyra-sales/money";
 import type { Clock } from "../../../shared/clock.js";
 import { writeAudit } from "../../../shared/audit.js";
-import type { RequestContext } from "../../../shared/context.js";
+import { actorUserId, type RequestContext } from "../../../shared/context.js";
 import { isUniqueViolation, withTenant, type Db, type Tx } from "../../../shared/db.js";
 import { AppError, conflict, notFound, validation } from "../../../shared/errors.js";
 import { newId } from "../../../shared/ids.js";
@@ -435,7 +435,7 @@ export class InvoiceService {
           t.grand_total,
           input.terms ?? null,
           input.notes ?? null,
-          ctx.userId,
+          actorUserId(ctx),
         ],
       );
     } catch (err) {
@@ -451,8 +451,8 @@ export class InvoiceService {
       documentType: "invoice",
       documentId: id,
       event: "created",
-      actorType: "user",
-      actorId: ctx.userId,
+      actorType: ctx.actorType ?? "user",
+      actorId: actorUserId(ctx),
       note: meta.source,
       at: this.clock.now(),
     });
@@ -574,8 +574,8 @@ export class InvoiceService {
         documentType: "sales_order",
         documentId: so.id,
         event: "invoiced",
-        actorType: "user",
-        actorId: ctx.userId,
+        actorType: ctx.actorType ?? "user",
+        actorId: actorUserId(ctx),
         note: "Draft invoice created",
         at: this.clock.now(),
       });
@@ -687,8 +687,8 @@ export class InvoiceService {
         documentType: "invoice",
         documentId: id,
         event: "updated",
-        actorType: "user",
-        actorId: ctx.userId,
+        actorType: ctx.actorType ?? "user",
+        actorId: actorUserId(ctx),
         at: this.clock.now(),
       });
       await writeAudit(tx, ctx, {
@@ -752,7 +752,7 @@ export class InvoiceService {
         t.grand_total,
         merged.terms ?? null,
         merged.notes ?? null,
-        ctx.userId,
+        actorUserId(ctx),
       ],
     );
     await insertItems(tx, ctx.orgId, { invoice_id: id }, built.lines, built.totals.lines);
@@ -785,116 +785,181 @@ export class InvoiceService {
   ) {
     return withTenant(this.db, ctx.orgId, async (tx) => {
       const { inv } = await this.writable(tx, ctx, id, "invoice:issue");
-      if (inv.status !== "draft") throw invalidTransition(`A ${inv.status} invoice cannot be issued again`);
-      const today = await orgToday(tx, this.clock.now());
-      const settings = await loadBillingSettings(tx, ctx.orgId);
-      const issueDate = input.issue_date ?? inv.issue_date;
-      if (issueDate > today)
-        throw validation("An invoice cannot be issued with a future date", [
-          { field: "issue_date", code: "in_future", message: "Use today's date or an earlier one" },
-        ]);
-      if (issueDate !== inv.issue_date) {
-        const current = await loadInvoiceWithItems(tx, id, today);
-        const merged = storedHeader(inv);
-        const built = await this.build(
-          tx,
-          merged,
-          issueDate,
-          inv.round_off_enabled,
-          itemsToDrafts(current.items),
-        );
-        const { terms, due } = this.resolveDue(settings, issueDate, {}, inv.payment_terms_days);
-        await this.rewriteDraft(tx, ctx, id, merged, built, { issueDate, terms, due });
-      }
-      const fresh = await loadInvoice(tx, id, today);
-      const customer = fresh.customer as { tax_id: string | null; address: unknown; country: string };
-      if (
-        fresh.tax_regime === "in_gst" &&
-        !customer.tax_id &&
-        !customer.address &&
-        new Decimal(fresh.grand_total).greaterThanOrEqualTo(UNREGISTERED_ADDRESS_THRESHOLD)
-      )
-        throw validation("Add the customer's billing address", [
-          {
-            field: "company_id",
-            code: "address_required",
-            message:
-              "Invoices of ₹50,000 or more to unregistered customers must show their address and state",
-          },
-        ]);
-
-      const fy = financialYearOf(issueDate, settings.fy_start_month);
-      const number = await nextDocumentNumber(
-        tx,
-        ctx.orgId,
-        "invoice",
-        settings.invoice_prefix,
-        issueDate,
-        settings.fy_start_month,
-        numbering(settings),
-        { startAt: settings.invoice_start_number, continuous: settings.number_reset === "never" },
-      );
-      // Numbers follow dates: an invoice cannot be dated before the latest one already issued in
-      // the same series. The series row lock taken above serialises this check.
-      const { rows: latest } = await tx.query<{ d: string | null }>(
-        `SELECT max(issue_date)::text AS d FROM invoices
-          WHERE status <> 'draft' AND ($1::text IS NULL OR financial_year = $1) AND number LIKE $2`,
-        [settings.number_reset === "never" ? null : fy, `${settings.invoice_prefix}%`],
-      );
-      if (latest[0]?.d && issueDate < latest[0].d)
-        throw validation("The issue date is before the latest issued invoice", [
-          {
-            field: "issue_date",
-            code: "before_latest_invoice",
-            message: `Invoice numbers follow dates. Use ${latest[0].d} or later.`,
-          },
-        ]);
-      const now = this.clock.now();
-      try {
-        await tx.query(
-          `UPDATE invoices SET status = 'issued', number = $2, financial_year = $3, issued_at = $4, issued_by = $5,
-                  updated_by = $5, late_fee = $6 WHERE id = $1`,
-          [id, number, fy, now, ctx.userId, lateFeeSnapshot(settings)],
-        );
-      } catch (err) {
-        if (isUniqueViolation(err, "invoices_number_uniq"))
-          throw conflict(
-            `Invoice number ${number} is already used. Check the starting number in billing settings.`,
-          );
-        throw err;
-      }
-      await recordDocEvent(tx, ctx.orgId, {
-        documentType: "invoice",
-        documentId: id,
-        event: "issued",
-        actorType: "user",
-        actorId: ctx.userId,
-        note: `Issued as ${number}`,
-        at: now,
-      });
-      await writeAudit(tx, ctx, {
-        action: "invoice.issued",
-        entityType: "invoice",
-        entityId: id,
-        changes: { number, issue_date: issueDate, grand_total: fresh.grand_total },
-      });
-      await enqueueEvent(tx, ctx, {
-        type: "invoice.issued",
-        subjectType: "invoice",
-        subjectId: id,
-        data: {
-          invoice_id: id,
-          number,
-          company_id: inv.company_id,
-          grand_total: fresh.grand_total,
-          currency: fresh.currency,
-          due_date: fresh.due_date,
-        },
-      });
-      let sent: { share_url: string; email_id: string | null } | null = null;
-      if (input.email?.to.length) sent = await this.sendIn(tx, ctx, id, input.email);
-      return { invoice: await this.detail(tx, id, today), ...(sent ?? {}) };
+      return this.issueInTx(tx, ctx, id, inv, input);
     });
+  }
+
+  /**
+   * Recurring billing (modules/subscription): a draft from a header and lines, inside the caller's
+   * transaction. The caller has already authorised the subscription; nothing here checks grants.
+   */
+  async createDraftInTx(
+    tx: Tx,
+    ctx: RequestContext,
+    input: InvoiceInput & { company_id: string; owner_member_id: string; items: LineDraft[] },
+    source: string,
+  ): Promise<string> {
+    const settings = await loadBillingSettings(tx, ctx.orgId);
+    const issueDate = input.issue_date ?? (await orgToday(tx, this.clock.now()));
+    const { terms, due } = this.resolveDue(settings, issueDate, input);
+    const built = await this.build(tx, input, issueDate, settings.round_off_to_whole, input.items);
+    return this.insertDraft(
+      tx,
+      ctx,
+      {
+        ...input,
+        terms: input.terms !== undefined ? input.terms : settings.default_terms,
+        notes: input.notes !== undefined ? input.notes : settings.default_notes,
+      },
+      built,
+      {
+        ownerId: input.owner_member_id,
+        issueDate,
+        terms,
+        due,
+        roundOff: settings.round_off_to_whole,
+        source,
+      },
+    );
+  }
+
+  /**
+   * Recurring billing: build (but do not store) an invoice for these lines, to validate them and
+   * show the amount per period. Throws the same validation errors as creating the invoice would.
+   */
+  async previewInTx(
+    tx: Tx,
+    ctx: RequestContext,
+    input: InvoiceInput & { company_id: string; items: LineDraft[] },
+  ) {
+    const settings = await loadBillingSettings(tx, ctx.orgId);
+    const issueDate = input.issue_date ?? (await orgToday(tx, this.clock.now()));
+    const built = await this.build(tx, input, issueDate, settings.round_off_to_whole, input.items);
+    return { currency: built.currency, totals: built.totals };
+  }
+
+  /** Issue a draft inside the caller's transaction (after the caller's own permission check). */
+  async issueDraftInTx(tx: Tx, ctx: RequestContext, id: string, input: { email?: EmailInput | null } = {}) {
+    const today = await orgToday(tx, this.clock.now());
+    const inv = await loadInvoice(tx, id, today, true);
+    return this.issueInTx(tx, ctx, id, inv, input);
+  }
+
+  private async issueInTx(
+    tx: Tx,
+    ctx: RequestContext,
+    id: string,
+    inv: Awaited<ReturnType<typeof loadInvoice>>,
+    input: { issue_date?: string; email?: EmailInput | null },
+  ) {
+    if (inv.status !== "draft") throw invalidTransition(`A ${inv.status} invoice cannot be issued again`);
+    const today = await orgToday(tx, this.clock.now());
+    const settings = await loadBillingSettings(tx, ctx.orgId);
+    const issueDate = input.issue_date ?? inv.issue_date;
+    if (issueDate > today)
+      throw validation("An invoice cannot be issued with a future date", [
+        { field: "issue_date", code: "in_future", message: "Use today's date or an earlier one" },
+      ]);
+    if (issueDate !== inv.issue_date) {
+      const current = await loadInvoiceWithItems(tx, id, today);
+      const merged = storedHeader(inv);
+      const built = await this.build(
+        tx,
+        merged,
+        issueDate,
+        inv.round_off_enabled,
+        itemsToDrafts(current.items),
+      );
+      const { terms, due } = this.resolveDue(settings, issueDate, {}, inv.payment_terms_days);
+      await this.rewriteDraft(tx, ctx, id, merged, built, { issueDate, terms, due });
+    }
+    const fresh = await loadInvoice(tx, id, today);
+    const customer = fresh.customer as { tax_id: string | null; address: unknown; country: string };
+    if (
+      fresh.tax_regime === "in_gst" &&
+      !customer.tax_id &&
+      !customer.address &&
+      new Decimal(fresh.grand_total).greaterThanOrEqualTo(UNREGISTERED_ADDRESS_THRESHOLD)
+    )
+      throw validation("Add the customer's billing address", [
+        {
+          field: "company_id",
+          code: "address_required",
+          message: "Invoices of ₹50,000 or more to unregistered customers must show their address and state",
+        },
+      ]);
+
+    const fy = financialYearOf(issueDate, settings.fy_start_month);
+    const number = await nextDocumentNumber(
+      tx,
+      ctx.orgId,
+      "invoice",
+      settings.invoice_prefix,
+      issueDate,
+      settings.fy_start_month,
+      numbering(settings),
+      { startAt: settings.invoice_start_number, continuous: settings.number_reset === "never" },
+    );
+    // Numbers follow dates: an invoice cannot be dated before the latest one already issued in
+    // the same series. The series row lock taken above serialises this check.
+    const { rows: latest } = await tx.query<{ d: string | null }>(
+      `SELECT max(issue_date)::text AS d FROM invoices
+          WHERE status <> 'draft' AND ($1::text IS NULL OR financial_year = $1) AND number LIKE $2`,
+      [settings.number_reset === "never" ? null : fy, `${settings.invoice_prefix}%`],
+    );
+    if (latest[0]?.d && issueDate < latest[0].d)
+      throw validation("The issue date is before the latest issued invoice", [
+        {
+          field: "issue_date",
+          code: "before_latest_invoice",
+          message: `Invoice numbers follow dates. Use ${latest[0].d} or later.`,
+        },
+      ]);
+    const now = this.clock.now();
+    try {
+      await tx.query(
+        `UPDATE invoices SET status = 'issued', number = $2, financial_year = $3, issued_at = $4, issued_by = $5,
+                  updated_by = $5, late_fee = $6 WHERE id = $1`,
+        [id, number, fy, now, actorUserId(ctx), lateFeeSnapshot(settings)],
+      );
+    } catch (err) {
+      if (isUniqueViolation(err, "invoices_number_uniq"))
+        throw conflict(
+          `Invoice number ${number} is already used. Check the starting number in billing settings.`,
+        );
+      throw err;
+    }
+    await recordDocEvent(tx, ctx.orgId, {
+      documentType: "invoice",
+      documentId: id,
+      event: "issued",
+      actorType: ctx.actorType ?? "user",
+      actorId: actorUserId(ctx),
+      note: `Issued as ${number}`,
+      at: now,
+    });
+    await writeAudit(tx, ctx, {
+      action: "invoice.issued",
+      entityType: "invoice",
+      entityId: id,
+      changes: { number, issue_date: issueDate, grand_total: fresh.grand_total },
+    });
+    await enqueueEvent(tx, ctx, {
+      type: "invoice.issued",
+      subjectType: "invoice",
+      subjectId: id,
+      data: {
+        invoice_id: id,
+        number,
+        company_id: inv.company_id,
+        grand_total: fresh.grand_total,
+        currency: fresh.currency,
+        due_date: fresh.due_date,
+      },
+    });
+    let sent: { share_url: string; email_id: string | null } | null = null;
+    if (input.email?.to.length) sent = await this.sendIn(tx, ctx, id, input.email);
+    return { invoice: await this.detail(tx, id, today), ...(sent ?? {}) };
   }
 
   /** Email the invoice with its own customer link. */
@@ -912,7 +977,7 @@ export class InvoiceService {
     if (inv.status === "draft") throw invalidTransition("Issue the invoice before sending it");
     if (inv.status === "void") throw invalidTransition("A void invoice cannot be sent");
     const now = this.clock.now();
-    const link = await createInvoiceShareLink(tx, ctx.orgId, id, ctx.userId, now);
+    const link = await createInvoiceShareLink(tx, ctx.orgId, id, actorUserId(ctx), now);
     const url = publicInvoiceUrl(this.webPublicUrl, link.token);
     const org = await orgDisplayName(tx);
     const body = [
@@ -937,14 +1002,14 @@ export class InvoiceService {
       body,
       relatedType: "invoice",
       relatedId: id,
-      userId: ctx.userId,
+      userId: actorUserId(ctx),
     });
     await recordDocEvent(tx, ctx.orgId, {
       documentType: "invoice",
       documentId: id,
       event: "sent",
-      actorType: "user",
-      actorId: ctx.userId,
+      actorType: ctx.actorType ?? "user",
+      actorId: actorUserId(ctx),
       note: `Email queued to ${email.to.join(", ")}`,
       at: now,
     });
@@ -968,7 +1033,7 @@ export class InvoiceService {
           "UPDATE invoice_share_links SET revoked_at = $2 WHERE invoice_id = $1 AND revoked_at IS NULL",
           [id, now],
         );
-      const link = await createInvoiceShareLink(tx, ctx.orgId, id, ctx.userId, now);
+      const link = await createInvoiceShareLink(tx, ctx.orgId, id, actorUserId(ctx), now);
       await writeAudit(tx, ctx, {
         action: input.revoke_existing ? "invoice.share_links_rotated" : "invoice.share_link_created",
         entityType: "invoice",
@@ -998,7 +1063,7 @@ export class InvoiceService {
       const today = await orgToday(tx, now);
       await tx.query(
         `UPDATE invoices SET status = 'void', voided_at = $2, voided_on = $3, void_reason = $4, updated_by = $5 WHERE id = $1`,
-        [id, now, today, reason, ctx.userId],
+        [id, now, today, reason, actorUserId(ctx)],
       );
       await tx.query(
         "UPDATE invoice_share_links SET revoked_at = $2 WHERE invoice_id = $1 AND revoked_at IS NULL",
@@ -1008,8 +1073,8 @@ export class InvoiceService {
         documentType: "invoice",
         documentId: id,
         event: "voided",
-        actorType: "user",
-        actorId: ctx.userId,
+        actorType: ctx.actorType ?? "user",
+        actorId: actorUserId(ctx),
         note: reason,
         at: now,
       });
@@ -1090,7 +1155,7 @@ export class InvoiceService {
         message: input.message ?? null,
         kind: "manual",
         offset: null,
-        userId: ctx.userId,
+        userId: actorUserId(ctx),
         now: this.clock.now(),
         today,
         webPublicUrl: this.webPublicUrl,

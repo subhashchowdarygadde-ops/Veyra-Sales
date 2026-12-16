@@ -160,3 +160,23 @@ Amounts are decimal strings at the currency's precision (`"1050.00"`, `"900"` fo
 With Stripe and Razorpay both active, an invoice in INR is offered through Razorpay and any other currency through Stripe. Razorpay webhooks: `X-Razorpay-Signature` (hex HMAC-SHA256 of the raw body) and `X-Razorpay-Event-Id`; subscribe to `payment_link.paid`, `payment_link.expired` and `payment_link.cancelled`.
 
 Online payments are recorded as `method: "online"` with `reference` = the gateway payment id, `gateway_provider`, and `recorded_by: null` (the system). Audit actions: `payment_gateway.connected|keys_replaced|updated|disabled|verified`, `online_payment.checkout_created|succeeded|failed|expired|flagged|review_resolved`; outbox event `payment.online_succeeded`.
+
+## Endpoints (Phase 5c: recurring billing, ADR-0008)
+
+| Endpoint | Permission | Notes |
+|---|---|---|
+| `GET /subscription-plans?status=` | `product:read` or `invoice:read` | Plans with `frequency_label`, `amount_before_tax` and `live_subscriptions` |
+| `POST /subscription-plans` | `product:write` | `{name, description?, currency, interval_unit, interval_count, trial_days?, items[]}`. Items: `{name, quantity, unit_price, tax_category_id, product_id?, description?, discount?}` |
+| `PATCH /subscription-plans/{id}` | `product:write` | Name, description, trial days, items, `status` active/archived. Currency and frequency cannot change (422 `immutable`) |
+| `GET /subscriptions?kind=&status=&company_id=&q=&limit=&cursor=` | `invoice:read` (scoped) | `status=live` = trialing, active, past due or paused |
+| `POST /subscriptions` | `invoice:write` (+ `invoice:issue` unless `auto_issue: false`) | `kind` schedule/subscription, `company_id`, `plan_id` or `currency` + `interval_unit` + `interval_count` + `items`, `start_date` (default: the organization's today; not in the past), schedules: `end_date`, `max_occurrences`; subscriptions: `trial_days`, `term_periods`, `auto_renew`, `dunning_retry_days`, `dunning_final_action`; `auto_issue`, `auto_email`, `email_to`, `payment_terms_days`, `notes`. The lines are checked by building an invoice (tax categories, currency, exchange rate) |
+| `GET /subscriptions/{id}` | `invoice:read` (scoped) | With `upcoming` (next 3 periods), `invoices` (period and proration, with balance and `is_overdue`), `payment_requests`, `events` |
+| `PATCH /subscriptions/{id}` | `invoice:write` | Name, contact, owner, end date, count, renewal, invoice options, failed-payment settings, notes |
+| `PUT /subscriptions/{id}/items` | `invoice:write` (+ `invoice:issue` to prorate) | `{items, proration: "now" \| "next_period"}`. Returns `proration_invoice_id` when an increase was invoiced |
+| `POST /subscriptions/{id}/pause` | `invoice:write` | `{resume_on?}` (a future date). Not during a trial (409) |
+| `POST /subscriptions/{id}/resume` | `invoice:write` | Continues the paid period, or restarts the calendar today |
+| `POST /subscriptions/{id}/cancel` | `invoice:write` | `{at_period_end?, reason?}` |
+| `POST /subscriptions/{id}/undo-cancel` | `invoice:write` | Withdraws a cancellation scheduled for the period end |
+| `POST /subscriptions/{id}/bill-now` | `invoice:issue` | Runs the job's rules for this subscription now; returns the detail and `run` |
+
+A state change that is not allowed (resume an active subscription, cancel an ended one) returns 409 `invalid_state_transition`. Audit actions: `subscription_plan.created|updated|archived`, `subscription.created|updated|items_changed|paused|resumed|cancel_scheduled|cancel_unscheduled|cancelled|renewed|invoice_generated|cancelled_for_non_payment|paused_for_non_payment`. Outbox events: `subscription.created`, `subscription.cancelled`, `subscription.past_due`, plus `invoice.issued` for each invoice raised.

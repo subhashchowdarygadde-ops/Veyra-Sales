@@ -72,6 +72,7 @@ import {
   webhookRoutes,
   type Adapters,
 } from "./modules/gateway/index.js";
+import { SubscriptionService, subscriptionRoutes } from "./modules/subscription/index.js";
 import { systemClock, type Clock } from "./shared/clock.js";
 import { SecretBox } from "./shared/secrets.js";
 import type { Db } from "./shared/db.js";
@@ -94,6 +95,16 @@ export function defaultGatewayAdapters(config: AppConfig): Adapters {
     stripe: new StripeAdapter(config.STRIPE_API_BASE, config.GATEWAY_TIMEOUT_MS),
     razorpay: new RazorpayAdapter(config.RAZORPAY_API_BASE, config.GATEWAY_TIMEOUT_MS),
   };
+}
+
+/** Recurring billing, as used by the routes and the background job. */
+export function subscriptionsFor(config: AppConfig, db: Db, clock: Clock) {
+  return new SubscriptionService(
+    db,
+    clock,
+    new InvoiceService(db, clock, config.WEB_PUBLIC_URL),
+    config.WEB_PUBLIC_URL,
+  );
 }
 
 export function onlinePaymentsFor(config: AppConfig, db: Db, clock: Clock, adapters?: Adapters) {
@@ -299,6 +310,7 @@ export async function buildApp({
       const online = onlinePaymentsFor(config, db, clock, gatewayAdapters);
       await v1.register(gatewayRoutes, { ...online, publicRateLimit: config.AUTH_RATE_LIMIT_PER_MINUTE });
       await v1.register(webhookRoutes, { online: online.online, rateLimit: config.RATE_LIMIT_PER_MINUTE });
+      await v1.register(subscriptionRoutes, { subscriptions: subscriptionsFor(config, db, clock) });
       v1.get("/openapi.json", { schema: { hide: true } }, async () => app.swagger());
     },
     { prefix: "/api/v1" },

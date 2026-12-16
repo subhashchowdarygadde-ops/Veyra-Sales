@@ -68,6 +68,9 @@ export class ReminderService {
           WHERE i.status IN ('issued','partially_paid') AND i.balance_due > 0 AND o.off IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM invoice_reminders r
                              WHERE r.invoice_id = i.id AND r.kind = 'scheduled' AND r.offset_days >= o.off)
+            -- Subscription invoices follow their subscription's payment-request schedule instead.
+            AND NOT EXISTS (SELECT 1 FROM subscription_invoices si JOIN subscriptions s ON s.id = si.subscription_id
+                             WHERE si.invoice_id = i.id AND cardinality(s.dunning_retry_days) > 0)
           ORDER BY i.due_date
           FOR UPDATE OF i`,
         [today, settings.reminder_offsets],
