@@ -64,7 +64,7 @@ async function assertCompanyExists(tx: Tx, companyId: string) {
 /** Contact email is a hard duplicate: one person, one contact record per organization. */
 export async function findContactByEmail(tx: Tx, email: string, exceptId?: string) {
   const { rows } = await tx.query(
-    "SELECT id, first_name, last_name, email FROM contacts WHERE email = $1 AND archived_at IS NULL AND ($2::uuid IS NULL OR id <> $2)",
+    "SELECT id, first_name, last_name, email FROM contacts WHERE email::text = $1 AND archived_at IS NULL AND ($2::uuid IS NULL OR id <> $2)",
     [email, exceptId ?? null],
   );
   return rows[0] ?? null;

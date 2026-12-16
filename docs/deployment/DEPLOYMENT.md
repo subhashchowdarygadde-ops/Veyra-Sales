@@ -1,6 +1,6 @@
 # Deployment (AWS Mumbai, ap-south-1)
 
-Status: **target design, not yet provisioned.** Nothing has been deployed. Production readiness will be reported in a release readiness report (Phase 7).
+Status: **target design, not yet provisioned.** Nothing has been deployed. Readiness: [RELEASE_READINESS.md](RELEASE_READINESS.md). Step by step: [PRODUCTION_CHECKLIST.md](PRODUCTION_CHECKLIST.md).
 
 ## Target topology
 
@@ -29,9 +29,13 @@ Data residency: all customer data stays in ap-south-1 (backups included).
 4. Rolling deploy of API/web/worker; ALB health checks on `/health/ready`.
 5. Rollback: redeploy previous image; database changes are rolled forward with a corrective migration (down migrations are for development only).
 
+## Container images (Phase 7c)
+
+`infra/docker/api.Dockerfile` builds two targets: `api` (the HTTP API; with `JOBS_ENABLED=true` the same image is the background worker) and `migrate` (a one-off task that runs the migrations). `infra/docker/web.Dockerfile` builds the web app; `API_ORIGIN`, where it proxies `/api/v1`, is a build argument because Next.js fixes rewrites at build time. Images run as the unprivileged `node` user and have health checks (`/health/live`, `/login`). CI builds all three and runs them together on every push.
+
 ## Backups and recovery
 
-RDS automated backups + PITR; quarterly restore drill into staging with documented RTO/RPO (target RPO ≤ 5 min, RTO ≤ 1 h; to be validated).
+RDS automated backups + PITR, a dedicated BYPASSRLS backup role and a restore drill that checks the copy: [docs/operations/BACKUP_AND_RESTORE.md](../operations/BACKUP_AND_RESTORE.md). Targets RPO 5 minutes, RTO 1 hour, to be measured on staging.
 
 ## Email and background jobs (Phase 4)
 

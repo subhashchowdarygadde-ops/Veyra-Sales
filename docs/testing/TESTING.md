@@ -117,3 +117,11 @@ Because `enqueueEvent` checks every event, the whole API suite also checks the p
 ## Security
 
 `database/tests/security-schema.test.ts` (DB-SEC-*) checks the whole schema, so it also covers future migrations: every table except the global identity tables has forced row-level security and a policy; the app role cannot bypass RLS, create objects or delete identity and audit records; every SECURITY DEFINER function pins `search_path` and is not executable by PUBLIC. `apps/api/test/security.test.ts` (SEC-*) moves the test clock to check the idle limit, the lockout and its expiry, password change, the reset link (single use, expiry, per-account limit, no enumeration, only the hash stored), that system emails are invisible to organizations, and the production start-up checks. E2E-SEC-001 runs change, forgot and reset in the browser under the production build's Content Security Policy, which every other browser test also runs under. The findings these tests guard are listed in `docs/security/SECURITY_REVIEW.md`.
+
+## Performance, backup and containers
+
+`database/tests/performance-schema.test.ts` (DB-PERF-*) checks query plans as the app role with row-level security on: the email and phone duplicate checks use their indexes with the looked-up value in the index condition (and the old `citext` comparison does not), stored emails must be lower case, and list pages read from the `(created_at, id)` index. `database/tests/backup-drill.test.ts` (DB-BKP-*) runs the backup and restore drill on a real database and proves it detects a changed or deleted row.
+
+The load test is not part of `pnpm test` (it takes several minutes and needs a large dataset): run `apps/api/test/perf/seed-volume.ts` then `load-test.ts` as described in `docs/performance/PERFORMANCE_REPORT.md`.
+
+The CI `containers` job builds the three images in `infra/docker`, runs the migrations into a fresh PostgreSQL, starts the API in production mode and the web app, and checks readiness, the security headers, that the web server proxies the API, and that both containers report healthy.

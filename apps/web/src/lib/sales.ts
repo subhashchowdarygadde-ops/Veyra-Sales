@@ -1,5 +1,6 @@
 import { MoneyError, renderDocumentNumber } from "@veyra-sales/money";
 import { t } from "@/i18n";
+import { todayInOrg } from "./format";
 import { en } from "@/i18n/en";
 import type { Tone } from "@/components/ui";
 
@@ -381,7 +382,7 @@ export function previewNumber(input: {
         number: renderDocumentNumber({
           pattern: input.pattern,
           prefix: input.prefix,
-          date: input.date ?? new Date().toISOString().slice(0, 10),
+          date: input.date ?? todayInOrg(),
           fyStartMonth: input.fyStartMonth,
           sequence: 1,
           padding,

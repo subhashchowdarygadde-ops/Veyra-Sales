@@ -190,9 +190,16 @@ describe("CRM schema (DB-CRM)", () => {
     );
     await expectFails(
       a.orgId,
-      "INSERT INTO contacts (id, organization_id, first_name, email, owner_member_id) VALUES ($1, $2, 'B', 'DUP@x.in', $3)",
+      "INSERT INTO contacts (id, organization_id, first_name, email, owner_member_id) VALUES ($1, $2, 'B', 'dup@x.in', $3)",
       [randomUUID(), a.orgId, a.memberId],
       /contacts_email_uniq/,
+    );
+    // A differently cased copy cannot get in either: since 0011 stored emails must be lower case.
+    await expectFails(
+      a.orgId,
+      "INSERT INTO contacts (id, organization_id, first_name, email, owner_member_id) VALUES ($1, $2, 'B', 'DUP@x.in', $3)",
+      [randomUUID(), a.orgId, a.memberId],
+      /contacts_email_lower/,
     );
     // The same email in another organization is fine.
     await asTenant(urls.app, b.orgId, (c) =>

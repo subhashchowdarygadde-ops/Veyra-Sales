@@ -11,6 +11,22 @@ import { getCurrency, isSupportedCurrency } from "@veyra-sales/money";
  */
 let LOCALE = "en-IN";
 let TIME_ZONE: string | undefined;
+/**
+ * Today's calendar date (YYYY-MM-DD) in the organization's timezone once the session has set it,
+ * else the browser's. Default dates must use it: near midnight the browser's date can be a day
+ * off the organization's, and the API checks dates in the organization's timezone.
+ */
+export function todayInOrg(now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const get = (t: string) => parts.find((p) => p.type === t)!.value;
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
 export function setFormatLocale(locale: string, timeZone?: string) {
   LOCALE = locale;
   TIME_ZONE = timeZone;
