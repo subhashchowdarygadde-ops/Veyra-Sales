@@ -24,6 +24,9 @@ export async function createTestEnv(
     LOG_LEVEL: "silent",
     AUTH_RATE_LIMIT_PER_MINUTE: "1000",
     RATE_LIMIT_PER_MINUTE: "10000",
+    // Many tests move the clock by hours or days between requests of one signed-in user. The idle
+    // limit is tested on its own in security.test.ts (SEC-002), which sets it back to 60 minutes.
+    SESSION_IDLE_MINUTES: "1000000",
     ...overrides,
   });
   const db = createPool(config.DATABASE_URL, 5);

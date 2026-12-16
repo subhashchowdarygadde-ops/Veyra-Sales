@@ -3,6 +3,7 @@
 - Base path: `/api/v1`. Machine-readable spec: `GET /api/v1/openapi.json`, committed as [`docs/api/openapi.json`](openapi.json) (OpenAPI 3.0.3, 226 operations). Interactive docs (non-production): `/api/docs`.
 - Every operation in the spec has a summary, a stable `operationId`, its security (`staffSession`, `portalSession`, plus `csrfToken` on state-changing calls, or none for public routes) and its error responses. After changing a route, run `pnpm --filter @veyra-sales/api openapi`; API-OAS-001 fails while the committed file is stale or a route has no summary (ADR-0013).
 - An anonymous call to any route that needs a staff or portal session gets `401 unauthenticated` before its body is parsed or validated.
+- Staff sessions end after 60 minutes without a request and after 12 hours in all. After 10 wrong passwords in a row, `POST /auth/login` answers 401 for that account for 15 minutes even with the right password (ADR-0014).
 - Events: [`docs/integration-contracts/event-catalogue.md`](../integration-contracts/event-catalogue.md).
 - Conventions (envelopes, errors, pagination, money, time, idempotency): `docs/integration-contracts/api-standards.md`.
 - Auth: session cookie from `/auth/signup`, `/auth/login` or `/invitations/accept`. Non-GET requests must send `X-CSRF-Token` equal to the `veyra_csrf` cookie.
@@ -14,6 +15,9 @@
 | `POST /auth/signup` | public, rate-limited | `{ email, name, password(12–128) }` → 201, sets cookies |
 | `POST /auth/login` | public, rate-limited | 401 `unauthenticated` for any wrong email/password |
 | `POST /auth/logout` | signed in | Revokes the session server-side |
+| `POST /auth/password` | signed in, rate-limited | `{ current_password, new_password(12–128) }` → `{ changed, other_sessions_ended }`. 422 with field `current_password` when it is wrong, `new_password` when unchanged. Ends every other session (Phase 7b) |
+| `POST /auth/password-reset/request` | public, rate-limited | `{ email }` → 202 `{ sent: true }` for any address; emails a one-time link only to an active account with a password, at most 3 per 15 minutes |
+| `POST /auth/password-reset` | public, rate-limited | `{ token, new_password }` → `{ reset: true }`; 422 with field `token` when the link is expired or used. Ends every session of the user |
 | `GET /me` | signed in | User, active organization, organizations list |
 | `POST /organizations` | signed in | Onboarding; caller becomes Owner; session switches to it |
 | `POST /session/organization` | signed in | Switch active org; 404 if not an active member |

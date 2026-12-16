@@ -53,6 +53,9 @@ export default function LoginPage() {
         <Button type="submit" variant="primary" block loading={busy}>
           Sign in
         </Button>
+        <p style={{ marginTop: "0.75rem", textAlign: "center" }}>
+          <Link href="/forgot-password">Forgot your password?</Link>
+        </p>
       </form>
     </AuthCard>
   );

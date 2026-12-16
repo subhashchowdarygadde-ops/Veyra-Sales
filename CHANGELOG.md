@@ -6,6 +6,14 @@ All notable changes to VEYRA Sales. Format: [Keep a Changelog](https://keepachan
 
 ### Added
 
+- Security review and hardening (Phase 7b, ADR-0014, `docs/security/SECURITY_REVIEW.md`):
+  - Change password on "Your account" (click your name in the sidebar); other sessions end.
+  - "Forgot your password?": a one-time reset link by email (30 minutes, single use, same answer for any address); every session ends.
+  - Staff sessions end after 60 minutes without activity; an account pauses sign-in for 15 minutes after 10 wrong passwords in a row and its owner is emailed.
+  - Content Security Policy and Cross-Origin-Opener-Policy on web pages, HSTS in production.
+  - Migration `0010_security`; system emails that belong to no organization.
+  - Whole-schema security tests (DB-SEC-*).
+
 - Checked API and event contracts (Phase 7a, ADR-0013):
   - `packages/contracts`: the catalogue of all 31 events VEYRA Sales writes, each with a versioned, closed schema. Every event is checked before it is written; published as JSON Schema (`packages/contracts/events/catalogue.schema.json`) and as `docs/integration-contracts/event-catalogue.md`.
   - The OpenAPI document now gives every one of the 226 operations a summary, a stable operationId, its security and its error responses, and is committed as `docs/api/openapi.json`. Tests fail when either contract file is stale or invalid.
@@ -48,6 +56,7 @@ All notable changes to VEYRA Sales. Format: [Keep a Changelog](https://keepachan
 
 ### Changed
 
+- Production refuses to start with plain-http public URLs or a short or repetitive `SESSION_SECRET`.
 - An anonymous call to a route that needs a staff or portal session is now refused with 401 before its body is parsed or validated (it used to get 422 for an invalid body). Checked for every such route by API-OAS-002.
 - The customer portal's quotation decision now writes its event through the checked outbox writer like every other event.
 

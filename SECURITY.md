@@ -45,3 +45,15 @@ Report vulnerabilities privately to the repository owner. Do not open public iss
 - Invitation links are returned to the inviter until email delivery exists.
 - `users` and `sessions` are global tables readable by the app role (needed for login); access is only by exact token hash/email/id. Consider moving to SECURITY DEFINER accessors.
 - Threat model and OWASP ASVS L2 review scheduled for Phase 7. No independent penetration test yet.
+
+## Security review and hardening (Phase 7b, ADR-0014)
+
+The full review, with what was checked and what remains, is in `docs/security/SECURITY_REVIEW.md`. Changes:
+
+- Staff sessions end after 60 minutes without a request (`SESSION_IDLE_MINUTES`), on top of the 12-hour absolute limit.
+- After 10 wrong passwords in a row (`LOGIN_LOCKOUT_THRESHOLD`) an account refuses sign-in for 15 minutes (`LOGIN_LOCKOUT_MINUTES`) with the usual generic answer, and its owner is emailed.
+- Users can change their password (current password required; other sessions end) and reset a forgotten one by a one-time emailed link (hashed, 30 minutes, single use, no account enumeration, 3 per 15 minutes; all sessions end).
+- Password and lockout emails are system emails that no organization can read.
+- Web pages send a Content Security Policy, Cross-Origin-Opener-Policy and, in production, HSTS.
+- Production refuses plain-http public URLs and short or repetitive session secrets.
+- Whole-schema tests (DB-SEC-*) fail if any table lacks forced row-level security, if the app role gains rights, or if a SECURITY DEFINER function is unpinned or public.

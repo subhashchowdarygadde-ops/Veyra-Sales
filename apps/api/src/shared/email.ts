@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import type { Clock } from "./clock.js";
-import { withoutTenant, type Db } from "./db.js";
+import { withoutTenant, type Db, type Tx } from "./db.js";
+import { newId } from "./ids.js";
 
 /**
  * Email delivery. Business actions only ever insert into `email_messages` (in the same transaction
@@ -107,4 +108,24 @@ export class EmailDeliveryWorker {
     }
     return { sent, failed };
   }
+}
+
+/**
+ * Queue an email that belongs to no organization (password reset, account lockout notice). It is
+ * delivered by the same worker, from "VEYRA Sales", and no organization can read it.
+ */
+export async function queueSystemEmail(
+  tx: Tx,
+  m: { to: string; subject: string; body: string; relatedType: string; relatedId: string },
+): Promise<string> {
+  const id = newId();
+  await tx.query("SELECT app_queue_system_email($1, $2, $3, $4, $5, $6)", [
+    id,
+    m.to,
+    m.subject,
+    m.body,
+    m.relatedType,
+    m.relatedId,
+  ]);
+  return id;
 }
