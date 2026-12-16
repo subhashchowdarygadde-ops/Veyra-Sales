@@ -70,3 +70,13 @@ E2E-SUB-001 covers the screens: plan, subscription, first invoice, pause, resume
 
 E2E-PRT-001 runs the whole journey in two browsers (seller and customer). It reads the invitation email from the E2E database with the owner connection (`E2E_DATABASE_OWNER_URL`). Before go-live, with the production email provider, send a real invitation and sign-in link and check they arrive and open the portal.
 
+## Reports
+
+`apps/api/test/reports.test.ts` (RPT-*) builds leads, deals, quotations, invoices, payments, credit notes and subscriptions through the API, and checks every report against figures worked out by hand in the test's comments. Lead creation times are set directly in the database to place leads inside or outside the period. The `TestClock` is moved to check overdue invoices, ageing buckets and quotations that have expired. Cases every change to reports must keep passing:
+
+1. Each role sees only the reports its permissions allow; the others answer 403.
+2. A sales rep's figures cover only their own records, and the owner filter narrows a manager's.
+3. Amounts are totalled per currency, void invoices and reversed payments are not totalled, and money has the currency's minor units.
+4. CSV has label headers, rows then totals, and writes `report.exported` to the audit log.
+
+E2E-RPT-001 runs the catalogue, the invoice register (totals, status filter, CSV download, drill-down to the invoice) and customer revenue in the browser.

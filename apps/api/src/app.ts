@@ -72,6 +72,7 @@ import {
   webhookRoutes,
   type Adapters,
 } from "./modules/gateway/index.js";
+import { ReportService, reportRoutes } from "./modules/reports/index.js";
 import { SubscriptionService, subscriptionRoutes } from "./modules/subscription/index.js";
 import {
   PortalAuthService,
@@ -320,6 +321,9 @@ export async function buildApp({
       await v1.register(gatewayRoutes, { ...online, publicRateLimit: config.AUTH_RATE_LIMIT_PER_MINUTE });
       await v1.register(webhookRoutes, { online: online.online, rateLimit: config.RATE_LIMIT_PER_MINUTE });
       await v1.register(subscriptionRoutes, { subscriptions: subscriptionsFor(config, db, clock) });
+      await v1.register(reportRoutes, {
+        reports: new ReportService(db, clock, new ReceivablesService(db, clock)),
+      });
       const portalAuth = new PortalAuthService(db, clock, config.WEB_PUBLIC_URL);
       await v1.register(portalAccessRoutes, { auth: portalAuth });
       await v1.register(portalRoutes, {

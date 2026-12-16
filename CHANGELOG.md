@@ -6,6 +6,10 @@ All notable changes to VEYRA Sales. Format: [Keep a Changelog](https://keepachan
 
 ### Added
 
+- Reports (Phase 6a, ADR-0010):
+  - 12 reports: lead source, lead conversion, sales pipeline, deal win/loss, sales performance, quotation conversion, invoice register, payment register, outstanding receivables, ageing, customer revenue and recurring billing.
+  - Date ranges in the organization's timezone, filters (owner, customer, currency, status or method, pipeline, grouping), totals per currency, links from rows to the record, and audited CSV export.
+  - Reports screens: a catalogue under Overview → Reports and a viewer for each report.
 - Customer portal (Phase 5d, ADR-0009):
   - Sellers give a customer contact access from the customer's page (Customer portal panel: give access, resend, revoke). The contact gets an invitation email.
   - Passwordless sign-in with one-time email links; separate portal sessions with their own cookie, CSRF value, 12-hour lifetime and 60-minute idle limit.

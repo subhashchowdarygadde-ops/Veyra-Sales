@@ -22,6 +22,7 @@ export const en = {
     salesOrders: "Sales orders",
     products: "Products",
     salesReport: "Sales report",
+    reports: "Reports",
     invoices: "Invoices",
     payments: "Payments",
     onlinePayments: "Online payments",
