@@ -320,3 +320,120 @@ export function renderStatementPdf(
   doc.end();
   return done;
 }
+
+const METHOD_LABEL: Record<string, string> = {
+  bank_transfer: "Bank transfer",
+  upi: "UPI",
+  cash: "Cash",
+  cheque: "Cheque",
+  card: "Card",
+  other: "Other",
+};
+
+/** Payment receipt: what was received, how, and which invoices it settled. */
+export function renderReceiptPdf(r: {
+  receipt: {
+    number: string;
+    payment_date: string;
+    amount: string;
+    currency: string;
+    method: string;
+    reference: string | null;
+    gateway_provider: string | null;
+    amount_refunded: string;
+    unallocated: string;
+    allocations: { invoice_number: string; issue_date: string; amount: string }[];
+  };
+  customer: { name: string; legal_name: string | null; tax_id: string | null };
+  organization: { display_name: string; legal_name: string | null; locale: string };
+  settings: Pick<BillingSettings, "accent_color" | "footer_text">;
+}): Promise<Buffer> {
+  const doc = new PDFDocument({ size: "A4", margins: { top: 40, bottom: 50, left: 40, right: 40 } });
+  doc.registerFont("regular", FONT.regular);
+  doc.registerFont("bold", FONT.bold);
+  const chunks: Buffer[] = [];
+  doc.on("data", (c: Buffer) => chunks.push(c));
+  const done = new Promise<Buffer>((resolve, reject) => {
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("error", reject);
+  });
+  const p = r.receipt;
+  const left = 40;
+  const width = doc.page.width - 80;
+  const accent = r.settings.accent_color;
+  const money = (v: string) => `${p.currency} ${formatAmount(v, p.currency, r.organization.locale)}`;
+  doc
+    .font("bold")
+    .fontSize(15)
+    .fillColor("#111111")
+    .text(r.organization.legal_name ?? r.organization.display_name, left, 40);
+  doc
+    .font("bold")
+    .fontSize(16)
+    .fillColor(accent)
+    .text("PAYMENT RECEIPT", left, 40, { width, align: "right" });
+  doc
+    .font("regular")
+    .fontSize(9)
+    .fillColor("#555555")
+    .text(`${p.number} · ${p.payment_date}`, left, 62, { width, align: "right" });
+  let y = 96;
+  doc.font("bold").fontSize(9).fillColor("#555555").text("RECEIVED FROM", left, y);
+  doc
+    .font("bold")
+    .fontSize(11)
+    .fillColor("#111111")
+    .text(r.customer.legal_name ?? r.customer.name, left, y + 12);
+  if (r.customer.tax_id)
+    doc.font("regular").fontSize(9).fillColor("#555555").text(`Tax ID: ${r.customer.tax_id}`);
+  y = doc.y + 16;
+  const method =
+    (METHOD_LABEL[p.method] ?? p.method) +
+    (p.gateway_provider ? ` (online, ${p.gateway_provider === "razorpay" ? "Razorpay" : "Stripe"})` : "");
+  const facts: [string, string][] = [
+    ["Amount received", money(p.amount)],
+    ["Payment date", p.payment_date],
+    ["Method", method],
+    ...(p.reference ? ([["Reference", p.reference]] as [string, string][]) : []),
+  ];
+  for (const [k, v] of facts) {
+    doc.font("regular").fontSize(10).fillColor("#555555").text(k, left, y, { width: 150 });
+    doc
+      .font("bold")
+      .fontSize(10)
+      .fillColor("#111111")
+      .text(v, left + 150, y, { width: width - 150 });
+    y += 18;
+  }
+  y += 10;
+  doc.rect(left, y, width, 18).fill("#f2f4f7");
+  doc.rect(left, y, 3, 18).fill(accent);
+  doc.font("bold").fontSize(8).fillColor("#333333");
+  doc.text("Applied to invoice", left + 8, y + 5, { width: 200 });
+  doc.text("Invoice date", left + 220, y + 5, { width: 120 });
+  doc.text("Amount", left + 340, y + 5, { width: width - 344, align: "right" });
+  y += 24;
+  doc.font("regular").fontSize(9).fillColor("#111111");
+  for (const a of p.allocations) {
+    doc.text(a.invoice_number, left + 8, y, { width: 200 });
+    doc.text(a.issue_date, left + 220, y, { width: 120 });
+    doc.text(money(a.amount), left + 340, y, { width: width - 344, align: "right" });
+    y += 16;
+  }
+  if (!p.allocations.length) {
+    doc.fillColor("#555555").text("Not yet applied to an invoice", left + 8, y);
+    y += 16;
+  }
+  y += 8;
+  if (new Decimal(p.unallocated).greaterThan(0))
+    doc.fillColor("#111111").text(`Held on account: ${money(p.unallocated)}`, left, y);
+  if (new Decimal(p.amount_refunded).greaterThan(0))
+    doc.fillColor("#111111").text(`Refunded: ${money(p.amount_refunded)}`, left);
+  doc.font("regular").fontSize(7.5).fillColor("#888888");
+  doc.text(r.settings.footer_text ?? "Computer-generated receipt", left, doc.page.height - 36, {
+    width,
+    lineBreak: false,
+  });
+  doc.end();
+  return done;
+}

@@ -47,6 +47,7 @@ import { ActivityPanel } from "@/components/crm/activity-panel";
 import { TagList, crmStyles as s, useMembers } from "@/components/crm/common";
 import { CompanyDialog, ContactDialog, DealDialog } from "@/components/crm/forms";
 import { InvoiceStatusBadge } from "@/components/billing/billing";
+import { PortalAccessPanel } from "@/components/crm/portal-access";
 
 interface Overview {
   company: Company;
@@ -274,6 +275,13 @@ export default function CompanyPage() {
                 </p>
               )}
             </Panel>
+          ) : null}
+          {contacts && can("receivable:read") && can("company:read") ? (
+            <PortalAccessPanel
+              companyId={c.id}
+              contacts={contacts}
+              canManage={can("contact:write") && !c.archived_at}
+            />
           ) : null}
           <Panel
             title="Addresses"

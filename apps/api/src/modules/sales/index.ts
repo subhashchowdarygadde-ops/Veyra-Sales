@@ -6,6 +6,7 @@ export { SalesSettingsService } from "./application/settings-service.js";
 export { SalesReportService } from "./application/report-service.js";
 export {
   renderQuotationPdf,
+  type PdfQuotation,
   renderDocumentPdf,
   amountInWords,
   formatIndian,

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { beforeAll, describe, expect, it } from "vitest";
 import { migrateDown, migrateUp } from "../scripts/migrator.js";
-import { asTenant, freshDatabase, seedOrg } from "./helpers.js";
+import { asTenant, freshDatabase, revertTo, seedOrg } from "./helpers.js";
 
 /** Schema-level guarantees of migration 0007 (recurring billing). The API tests cover behaviour. */
 let urls: { owner: string; app: string };
@@ -204,6 +204,7 @@ describe("subscription schema (0007)", () => {
   });
 
   it("DB-SUB-004 the reverse migration refuses once subscription invoices exist", async () => {
+    await revertTo(urls.owner, "0007_subscriptions");
     await expect(migrateDown({ ownerUrl: urls.owner, log: () => {} })).rejects.toThrow(
       /cannot be reverted: subscription invoices exist/,
     );

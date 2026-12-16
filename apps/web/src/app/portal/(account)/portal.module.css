@@ -1,0 +1,85 @@
+.shell {
+  min-height: 100vh;
+  background: var(--bg);
+}
+.top {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.topInner {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: var(--s-3) var(--s-4);
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  flex-wrap: wrap;
+}
+.seller {
+  font-weight: 600;
+}
+.who {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.nav {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 0 var(--s-4);
+  display: flex;
+  gap: var(--s-1);
+  overflow-x: auto;
+}
+.nav a {
+  padding: var(--s-2) var(--s-3);
+  color: var(--text-muted);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+}
+.nav a[aria-current="page"] {
+  color: var(--text);
+  border-bottom-color: var(--accent-600);
+  font-weight: 600;
+}
+.main {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: var(--s-6) var(--s-4);
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--s-4);
+  margin-bottom: var(--s-6);
+}
+.tile {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--s-4);
+}
+.tile p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.tile strong {
+  display: block;
+  font-size: var(--text-xl);
+  margin-top: var(--s-1);
+  font-variant-numeric: tabular-nums;
+}
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.foot {
+  text-align: center;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  padding: var(--s-6) 0;
+}

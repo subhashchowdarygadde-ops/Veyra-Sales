@@ -73,6 +73,12 @@ import {
   type Adapters,
 } from "./modules/gateway/index.js";
 import { SubscriptionService, subscriptionRoutes } from "./modules/subscription/index.js";
+import {
+  PortalAuthService,
+  PortalService,
+  portalAccessRoutes,
+  portalRoutes,
+} from "./modules/portal/index.js";
 import { systemClock, type Clock } from "./shared/clock.js";
 import { SecretBox } from "./shared/secrets.js";
 import type { Db } from "./shared/db.js";
@@ -162,6 +168,9 @@ export async function buildApp({
   // ---- authentication + CSRF for every request
   app.decorateRequest("principal", null);
   app.addHook("onRequest", async (req) => {
+    // The customer portal has its own sessions and CSRF check (modules/portal); staff cookies are
+    // never consulted there, so a staff session cannot act through portal routes or the reverse.
+    if (req.url.startsWith("/api/v1/portal/")) return;
     const raw = req.cookies[SESSION_COOKIE];
     const unsigned = raw ? req.unsignCookie(raw) : null;
     const token = unsigned?.valid ? (unsigned.value ?? undefined) : undefined;
@@ -311,6 +320,20 @@ export async function buildApp({
       await v1.register(gatewayRoutes, { ...online, publicRateLimit: config.AUTH_RATE_LIMIT_PER_MINUTE });
       await v1.register(webhookRoutes, { online: online.online, rateLimit: config.RATE_LIMIT_PER_MINUTE });
       await v1.register(subscriptionRoutes, { subscriptions: subscriptionsFor(config, db, clock) });
+      const portalAuth = new PortalAuthService(db, clock, config.WEB_PUBLIC_URL);
+      await v1.register(portalAccessRoutes, { auth: portalAuth });
+      await v1.register(portalRoutes, {
+        auth: portalAuth,
+        portal: new PortalService(db, clock, {
+          invoices: new InvoiceService(db, clock, config.WEB_PUBLIC_URL),
+          quotations: new QuotationService(db, clock, config.WEB_PUBLIC_URL),
+          payments: new PaymentService(db, clock),
+          creditNotes: new CreditNoteService(db, clock),
+          receivables: new ReceivablesService(db, clock),
+        }),
+        secureCookies: config.NODE_ENV === "production",
+        publicRateLimit: config.AUTH_RATE_LIMIT_PER_MINUTE,
+      });
       v1.get("/openapi.json", { schema: { hide: true } }, async () => app.swagger());
     },
     { prefix: "/api/v1" },

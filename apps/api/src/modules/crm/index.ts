@@ -21,6 +21,7 @@ export {
   likePattern,
   ownerFilter,
   ownersFor,
+  phoneOrThrow,
   toPage,
   type Owners,
   type Page,

@@ -34,13 +34,14 @@ flowchart LR
 | organization | organizations, organization_members, roles, role_permissions, member_roles, invitations, teams, team_members, gst_registrations | services, `loadGrants`, `visibleOwnerIds`, `organizationRoutes` |
 | audit | (reads audit_logs) | `auditRoutes` |
 | gateway (Phase 5a/5b) | payment_gateways, online_payment_attempts, gateway_events | `GatewayService`, `OnlinePaymentService`, `StripeAdapter`, `RazorpayAdapter`, `gatewayRoutes`, `webhookRoutes` |
+| portal (Phase 5d) | portal_access, portal_link_tokens, portal_sessions | `PortalAuthService` (access, one-time links, portal sessions), `PortalService` (the customer's view, through billing's and sales' `portal*` methods), `portalRoutes` (`/portal/*`, own session and CSRF), `portalAccessRoutes` (staff) |
 | subscription (Phase 5c) | subscription_plans, subscriptions, subscription_invoices, subscription_dunning, subscription_events | `SubscriptionService` (raises invoices through billing's `InvoiceService`), `subscriptionRoutes`, `schedule` (billing calendar and proration) |
 
 Shared infrastructure: `audit_logs` (append-only), `outbox_events`, `idempotency_keys` (used from Phase 4 for money-moving endpoints).
 
 ## Key decisions
 
-- ADR-0001 modular monolith · ADR-0002 stack (Fastify, node-postgres, SQL migrations) · ADR-0003 RLS tenant isolation · ADR-0004 money and immutable documents · ADR-0005 outbox · ADR-0006 global-first · ADR-0007 online payments through the seller's own gateway account · ADR-0008 recurring billing (schedules and subscriptions).
+- ADR-0001 modular monolith · ADR-0002 stack (Fastify, node-postgres, SQL migrations) · ADR-0003 RLS tenant isolation · ADR-0004 money and immutable documents · ADR-0005 outbox · ADR-0006 global-first · ADR-0007 online payments through the seller's own gateway account · ADR-0008 recurring billing (schedules and subscriptions) · ADR-0009 customer portal.
 
 ## Ecosystem readiness
 

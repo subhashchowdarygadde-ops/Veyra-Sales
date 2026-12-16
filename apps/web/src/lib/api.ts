@@ -35,11 +35,13 @@ export class ApiError extends Error {
   }
 }
 
-function csrfToken(): string | undefined {
+/** The customer portal has its own session and CSRF cookie, separate from staff sign-in. */
+function csrfToken(path: string): string | undefined {
   if (typeof document === "undefined") return undefined;
+  const name = path.startsWith("/portal/") ? "veyra_portal_csrf=" : "veyra_csrf=";
   return document.cookie
     .split("; ")
-    .find((c) => c.startsWith("veyra_csrf="))
+    .find((c) => c.startsWith(name))
     ?.split("=")[1];
 }
 
@@ -66,7 +68,7 @@ export async function apiEnvelope<T>(
 ): Promise<Envelope<T>> {
   const headers: Record<string, string> = { Accept: "application/json", ...extraHeaders };
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  const csrf = csrfToken();
+  const csrf = csrfToken(path);
   if (method !== "GET" && csrf) headers["X-CSRF-Token"] = csrf;
   let res: Response;
   try {

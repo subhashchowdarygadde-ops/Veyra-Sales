@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiDelete, apiGet, apiPost } from "@/lib/api";
-import { methodLabel, todayIso, type InvoiceDetail } from "@/lib/billing";
+import { methodLabel, type InvoiceDetail } from "@/lib/billing";
 import type { Contact } from "@/lib/crm";
 import { formatDate, formatDateTime, formatMoney, humanize } from "@/lib/format";
 import type { DocEvent } from "@/lib/sales";
@@ -78,7 +78,8 @@ export default function InvoicePage() {
   }
   async function openMail(m: "issue" | "send" | "remind") {
     setMail({ to: await contactEmail(), cc: "", subject: "", message: "" });
-    setIssueDate(todayIso());
+    // Empty means the organization's today: the browser's date can be a day ahead or behind it.
+    setIssueDate("");
     setEmailOnIssue(true);
     setModal(m);
   }
@@ -433,7 +434,7 @@ export default function InvoicePage() {
         <Field
           label="Invoice date"
           htmlFor="issue-date"
-          hint="Cannot be in the future or before your latest issued invoice"
+          hint="Empty: today. Cannot be in the future or before your latest issued invoice"
           error={fieldErrors.issue_date}
         >
           <Input

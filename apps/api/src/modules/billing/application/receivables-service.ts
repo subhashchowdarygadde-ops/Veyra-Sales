@@ -228,84 +228,97 @@ export class ReceivablesService {
     companyId: string,
     query: { from?: string; to?: string; currency?: string },
   ) {
-    return withTenant(this.db, ctx.orgId, async (tx) => {
-      const today = await this.begin(tx, ctx);
-      const to = query.to ?? today;
-      const from = query.from ?? `${to.slice(0, 4)}-${to.slice(5, 7)}-01`;
-      assertDate(from, "from");
-      assertDate(to, "to");
-      if (from > to)
-        throw validation("The start date is after the end date", [
-          { field: "from", code: "after_to", message: "Choose a start date on or before the end date" },
-        ]);
-      const { rows: co } = await tx.query(
-        `SELECT c.id, c.name, c.legal_name, c.tax_id, c.tax_id_type, c.default_currency,
+    return withTenant(this.db, ctx.orgId, async (tx) =>
+      this.statementTx(tx, companyId, query, await this.begin(tx, ctx)),
+    );
+  }
+
+  /** Customer portal: the signed-in customer's own statement, in the caller's transaction. */
+  async portalStatement(tx: Tx, companyId: string, query: { from?: string; to?: string; currency?: string }) {
+    return this.statementTx(tx, companyId, query, await orgToday(tx, this.clock.now()));
+  }
+
+  private async statementTx(
+    tx: Tx,
+    companyId: string,
+    query: { from?: string; to?: string; currency?: string },
+    today: string,
+  ) {
+    const to = query.to ?? today;
+    const from = query.from ?? `${to.slice(0, 4)}-${to.slice(5, 7)}-01`;
+    assertDate(from, "from");
+    assertDate(to, "to");
+    if (from > to)
+      throw validation("The start date is after the end date", [
+        { field: "from", code: "after_to", message: "Choose a start date on or before the end date" },
+      ]);
+    const { rows: co } = await tx.query(
+      `SELECT c.id, c.name, c.legal_name, c.tax_id, c.tax_id_type, c.default_currency,
                 (SELECT row_to_json(a) FROM (SELECT line1, line2, city, region_code, region_name, postal_code, country
                   FROM addresses WHERE company_id = c.id AND kind = 'billing' ORDER BY is_default DESC, created_at LIMIT 1) a)
                   AS address
            FROM companies c WHERE c.id = $1`,
-        [companyId],
-      );
-      if (!co[0]) throw notFound("Company");
-      const { rows: used } = await tx.query<{ currency: string }>(
-        `SELECT currency FROM invoices WHERE company_id = $1 AND status <> 'draft'
+      [companyId],
+    );
+    if (!co[0]) throw notFound("Company");
+    const { rows: used } = await tx.query<{ currency: string }>(
+      `SELECT currency FROM invoices WHERE company_id = $1 AND status <> 'draft'
           UNION SELECT currency FROM payments WHERE company_id = $1
           UNION SELECT currency FROM credit_notes WHERE company_id = $1 AND status <> 'draft' ORDER BY 1`,
-        [companyId],
-      );
-      const currency = query.currency ?? co[0].default_currency ?? (await orgCurrency(tx));
-      const { rows: opening } = await tx.query<{ v: string }>(
-        `SELECT coalesce(sum(debit - credit), 0)::text AS v FROM (${LEDGER}) x WHERE date < $2::date AND $3::date IS NOT NULL`,
-        [companyId, from, to, currency],
-      );
-      const { rows: entries } = await tx.query(
-        `SELECT date, type, document_id, reference, description, debit::text, credit::text FROM (${LEDGER}) x
+      [companyId],
+    );
+    const currency = query.currency ?? co[0].default_currency ?? (await orgCurrency(tx));
+    const { rows: opening } = await tx.query<{ v: string }>(
+      `SELECT coalesce(sum(debit - credit), 0)::text AS v FROM (${LEDGER}) x WHERE date < $2::date AND $3::date IS NOT NULL`,
+      [companyId, from, to, currency],
+    );
+    const { rows: entries } = await tx.query(
+      `SELECT date, type, document_id, reference, description, debit::text, credit::text FROM (${LEDGER}) x
           WHERE date BETWEEN $2::date AND $3::date ORDER BY date, seq, reference`,
-        [companyId, from, to, currency],
-      );
-      const money = (d: Decimal | string) => amountIn(d, currency);
-      let running = new Decimal(opening[0]!.v);
-      let debits = new Decimal(0);
-      let credits = new Decimal(0);
-      const lines = entries.map((e) => {
-        running = running.plus(e.debit).minus(e.credit);
-        debits = debits.plus(e.debit);
-        credits = credits.plus(e.credit);
-        return { ...e, debit: money(e.debit), credit: money(e.credit), balance: money(running) };
-      });
-      const { rows: open } = await tx.query(`${OPEN_AS_OF} ORDER BY i.due_date`, [to, companyId]);
-      const openInvoices = open
-        .filter((r) => r.currency === currency && new Decimal(r.balance).greaterThan(0))
-        .map((r) => ({
-          ...r,
-          balance: money(r.balance),
-          days_past_due: Math.max(0, Number(r.days_past_due)),
-        }));
-      const { rows: allCredits } = await tx.query(CREDITS_AS_OF, [to, companyId]);
-      const cr = allCredits.filter((r) => r.currency === currency);
-      const outstanding = openInvoices.reduce((s, r) => s.plus(r.balance), new Decimal(0));
-      const unapplied = cr.reduce((s, r) => s.plus(r.amount), new Decimal(0));
-      const { rows: org } = await tx.query(
-        "SELECT display_name, legal_name, country, locale FROM organizations WHERE id = app_current_org()",
-      );
-      return {
-        organization: org[0],
-        customer: co[0],
-        from,
-        to,
-        currency,
-        currencies: [...new Set([currency, ...used.map((u) => u.currency)])].sort(),
-        opening_balance: money(opening[0]!.v),
-        total_debits: money(debits),
-        total_credits: money(credits),
-        closing_balance: money(running),
-        entries: lines,
-        open_invoices: openInvoices,
-        outstanding_invoices: money(outstanding),
-        unapplied_credits: money(unapplied),
-        unapplied_credit_detail: cr.map((r) => ({ kind: r.kind, amount: money(r.amount) })),
-      };
+      [companyId, from, to, currency],
+    );
+    const money = (d: Decimal | string) => amountIn(d, currency);
+    let running = new Decimal(opening[0]!.v);
+    let debits = new Decimal(0);
+    let credits = new Decimal(0);
+    const lines = entries.map((e) => {
+      running = running.plus(e.debit).minus(e.credit);
+      debits = debits.plus(e.debit);
+      credits = credits.plus(e.credit);
+      return { ...e, debit: money(e.debit), credit: money(e.credit), balance: money(running) };
     });
+    const { rows: open } = await tx.query(`${OPEN_AS_OF} ORDER BY i.due_date`, [to, companyId]);
+    const openInvoices = open
+      .filter((r) => r.currency === currency && new Decimal(r.balance).greaterThan(0))
+      .map((r) => ({
+        ...r,
+        balance: money(r.balance),
+        days_past_due: Math.max(0, Number(r.days_past_due)),
+      }));
+    const { rows: allCredits } = await tx.query(CREDITS_AS_OF, [to, companyId]);
+    const cr = allCredits.filter((r) => r.currency === currency);
+    const outstanding = openInvoices.reduce((s, r) => s.plus(r.balance), new Decimal(0));
+    const unapplied = cr.reduce((s, r) => s.plus(r.amount), new Decimal(0));
+    const { rows: org } = await tx.query(
+      "SELECT display_name, legal_name, country, locale FROM organizations WHERE id = app_current_org()",
+    );
+    return {
+      organization: org[0],
+      customer: co[0],
+      from,
+      to,
+      currency,
+      currencies: [...new Set([currency, ...used.map((u) => u.currency)])].sort(),
+      opening_balance: money(opening[0]!.v),
+      total_debits: money(debits),
+      total_credits: money(credits),
+      closing_balance: money(running),
+      entries: lines,
+      open_invoices: openInvoices,
+      outstanding_invoices: money(outstanding),
+      unapplied_credits: money(unapplied),
+      unapplied_credit_detail: cr.map((r) => ({ kind: r.kind, amount: money(r.amount) })),
+    };
   }
 
   /** Billing figures for Customer 360, one row per currency the customer has been billed in. */

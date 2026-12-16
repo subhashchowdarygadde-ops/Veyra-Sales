@@ -43,6 +43,8 @@ RDS automated backups + PITR; quarterly restore drill into staging with document
 | `JOBS_ENABLED` | `true` on exactly one worker task: sends queued email every 30 seconds and runs payment reminders daily |
 | `REMINDER_HOUR_UTC` | Hour (UTC) of the daily reminder run; default 3 (08:30 IST) |
 
+The customer portal (Phase 5d) depends on this: customers sign in only through emailed links, so with `EMAIL_TRANSPORT=none` nobody can sign in to the portal. Links point at `WEB_PUBLIC_URL`, which must be the public HTTPS address of the web app. Portal cookies are `Secure` in production.
+
 The email worker claims messages with `SKIP LOCKED`, so a second worker would not double-send, but reminders should still run on one task. Failed sends retry after 1, 5, 30, 120 and 360 minutes. SES bounce and complaint notifications are not processed yet.
 
 ## Online payments (Phase 5a)

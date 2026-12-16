@@ -7,7 +7,7 @@ Layers and tools: see `docs/BLUEPRINT.md` §13. Results: `docs/testing/TEST_REPO
 | Unit (money/GST) | `packages/money/test` | pure functions | `pnpm --filter @veyra-sales/money test` |
 | Database (RLS, constraints, migrations) | `database/tests` | real PostgreSQL, fresh DB per run | `pnpm --filter @veyra-sales/database test` |
 | API integration (auth, authz, tenant isolation, contracts) | `apps/api/test` | Fastify `inject` + real PostgreSQL | `pnpm --filter @veyra-sales/api test` |
-| E2E | `apps/web/tests` | Playwright | India E2E-001…006, UK/UAE/US E2E-GLB-001…003, payments E2E-PAY-001/002, recurring billing E2E-SUB-001 |
+| E2E | `apps/web/tests` | Playwright | India E2E-001…006, UK/UAE/US E2E-GLB-001…003, payments E2E-PAY-001/002, recurring billing E2E-SUB-001, customer portal E2E-PRT-001 |
 
 Rules:
 - Real database, no mocks, for anything touching persistence, permissions or money.
@@ -56,4 +56,17 @@ Razorpay runs against `apps/api/test/support/razorpay-standin.ts` (Payment Links
 6. Dunning: past due on the due date, payment requests on the retry days, the final action after the grace period, recovery when the invoice is paid.
 
 E2E-SUB-001 covers the screens: plan, subscription, first invoice, pause, resume and cancel at period end. Before go-live, on staging with jobs enabled, let a monthly test subscription run across a month end and confirm the invoice number, dates, email and payment link of each period.
+
+## Customer portal
+
+`apps/api/test/portal.test.ts` (PRT-*) and `database/tests/portal-schema.test.ts` (DB-PRT-*) read sign-in links from the outgoing email queue, the way a customer receives them, and move the `TestClock` to test link expiry (7 days, 15 minutes), the 60-minute idle limit and the 12-hour session limit. Cases every change to the portal must keep passing:
+
+1. A link works once; an expired, used or made-up link answers 401.
+2. A staff session cannot read `/portal/*`, and a portal session cannot read staff routes.
+3. Asking for a link answers the same for any address and stops after 3 links in 15 minutes.
+4. Revoking access ends every session at once.
+5. Drafts, void documents and other customers' (or organizations') documents answer 404.
+6. Starting to pay online records no payment.
+
+E2E-PRT-001 runs the whole journey in two browsers (seller and customer). It reads the invitation email from the E2E database with the owner connection (`E2E_DATABASE_OWNER_URL`). Before go-live, with the production email provider, send a real invitation and sign-in link and check they arrive and open the portal.
 

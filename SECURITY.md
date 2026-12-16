@@ -29,6 +29,15 @@ Report vulnerabilities privately to the repository owner. Do not open public iss
 - A payment is never recorded from a browser redirect.
 - Gateway API base URLs cannot be overridden in production.
 
+## Customer portal (Phase 5d, ADR-0009)
+
+- Customers never get a password. Access is by one-time links (invitation 7 days, sign-in 15 minutes) whose SHA-256 hash only is stored; a used link cannot be used again (database trigger).
+- Asking for a sign-in link answers the same for any address (no customer enumeration) and is limited to 3 links per access per 15 minutes, plus the per-IP sign-in limit.
+- Portal sessions are separate from staff sessions: own `HttpOnly`, signed cookie scoped to `/api/v1/portal`, own double-submit CSRF cookie, 12-hour lifetime and 60-minute idle limit, ended at once when the seller revokes access. Staff authentication is not evaluated on portal routes.
+- Every portal query runs under row-level security for the seller's organization and is filtered to the contact's company; drafts, void documents and other customers' documents answer 404.
+- The customer may change only their name, phone and job title. Every portal action is audited with actor `portal_customer`, IP and user agent.
+- Online payment from the portal uses the same verified gateway flow; nothing is recorded from the browser.
+
 ## Known gaps / planned
 
 - Email verification and password reset need the email provider (Phase 4/6).

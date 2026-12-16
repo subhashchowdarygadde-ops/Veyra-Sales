@@ -33,7 +33,10 @@ function mask(changes: AuditEntry["changes"]): AuditEntry["changes"] {
 
 export async function writeAudit(
   tx: Tx,
-  ctx: Omit<RequestContext, "memberId"> & { memberId?: string | null },
+  ctx: Omit<RequestContext, "memberId" | "actorType"> & {
+    memberId?: string | null;
+    actorType?: RequestContext["actorType"] | "portal_customer";
+  },
   entry: AuditEntry,
 ) {
   await tx.query(

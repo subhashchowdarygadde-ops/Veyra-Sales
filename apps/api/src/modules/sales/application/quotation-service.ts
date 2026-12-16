@@ -805,7 +805,12 @@ export class QuotationService {
     tx: Tx,
     q: Awaited<ReturnType<typeof loadQuotation>>,
     decision: "accepted" | "rejected",
-    by: { name: string; channel: "internal" | "customer_link"; reason?: string | null; note?: string | null },
+    by: {
+      name: string;
+      channel: "internal" | "customer_link" | "portal";
+      reason?: string | null;
+      note?: string | null;
+    },
     now: Date,
   ) {
     assertAcceptable(q);
@@ -918,45 +923,49 @@ export class QuotationService {
   /** What the customer sees: the sent version's snapshot and the decision state. No internal fields. */
   async publicView(token: string) {
     const { orgId, quotationId } = await this.resolveShare(token);
-    return withTenant(this.db, orgId, async (tx) => {
-      const today = await orgToday(tx, this.clock.now());
-      const q = await loadQuotation(tx, quotationId, today);
-      const v = await loadVersion(tx, quotationId);
-      const { rows } = await tx.query("SELECT display_name FROM organizations WHERE id = $1", [orgId]);
-      return {
-        organization: rows[0]!.display_name,
-        number: q.number,
-        status: q.effective_status,
-        version: v.version,
-        issue_date: v.issue_date,
-        valid_until: v.valid_until,
-        currency: v.currency,
-        exchange_rate: v.exchange_rate,
-        prices_include_tax: v.prices_include_tax,
-        tax_regime: v.tax_regime,
-        tax_treatment: v.tax_treatment,
-        place_of_supply_region: v.place_of_supply_region,
-        place_of_supply_country: v.place_of_supply_country,
-        supplier: v.supplier,
-        customer: v.customer,
-        items: v.items.map(
-          ({ tax_category_id: _t, product_id: _p, id: _i, ...it }: Record<string, unknown>) => it,
-        ),
-        subtotal: v.subtotal,
-        discount_total: v.discount_total,
-        taxable_total: v.taxable_total,
-        tax_totals: v.tax_totals,
-        tax_total: v.tax_total,
-        round_off: v.round_off,
-        grand_total: v.grand_total,
-        terms: v.terms,
-        notes: v.notes,
-        decided_at: q.decided_at,
-        decided_by_name: q.decided_by_name,
-        rejection_reason: q.rejection_reason,
-        can_respond: q.status === "sent" && q.effective_status !== "expired",
-      };
-    });
+    return withTenant(this.db, orgId, (tx) => this.customerView(tx, orgId, quotationId, null));
+  }
+
+  /** What a customer may see of a quotation (customer link and portal). */
+  private async customerView(tx: Tx, orgId: string, quotationId: string, companyId: string | null) {
+    const today = await orgToday(tx, this.clock.now());
+    const q = await loadQuotation(tx, quotationId, today);
+    if (companyId && (q.company_id !== companyId || q.status === "draft")) throw notFound("Quotation");
+    const v = await loadVersion(tx, quotationId);
+    const { rows } = await tx.query("SELECT display_name FROM organizations WHERE id = $1", [orgId]);
+    return {
+      organization: rows[0]!.display_name,
+      number: q.number,
+      status: q.effective_status,
+      version: v.version,
+      issue_date: v.issue_date,
+      valid_until: v.valid_until,
+      currency: v.currency,
+      exchange_rate: v.exchange_rate,
+      prices_include_tax: v.prices_include_tax,
+      tax_regime: v.tax_regime,
+      tax_treatment: v.tax_treatment,
+      place_of_supply_region: v.place_of_supply_region,
+      place_of_supply_country: v.place_of_supply_country,
+      supplier: v.supplier,
+      customer: v.customer,
+      items: v.items.map(
+        ({ tax_category_id: _t, product_id: _p, id: _i, ...it }: Record<string, unknown>) => it,
+      ),
+      subtotal: v.subtotal,
+      discount_total: v.discount_total,
+      taxable_total: v.taxable_total,
+      tax_totals: v.tax_totals,
+      tax_total: v.tax_total,
+      round_off: v.round_off,
+      grand_total: v.grand_total,
+      terms: v.terms,
+      notes: v.notes,
+      decided_at: q.decided_at,
+      decided_by_name: q.decided_by_name,
+      rejection_reason: q.rejection_reason,
+      can_respond: q.status === "sent" && q.effective_status !== "expired",
+    };
   }
 
   async publicPdfData(token: string) {
@@ -977,55 +986,95 @@ export class QuotationService {
     client: { requestId: string; ip: string | null; userAgent: string | null },
   ) {
     const { orgId, quotationId } = await this.resolveShare(token);
-    await withTenant(this.db, orgId, async (tx) => {
-      const today = await orgToday(tx, this.clock.now());
-      const q = await loadQuotation(tx, quotationId, today, true);
-      const now = this.clock.now();
-      await this.decide(tx, q, decision, { ...input, channel: "customer_link" }, now);
-      await recordDocEvent(tx, orgId, {
-        documentType: "quotation",
-        documentId: quotationId,
-        version: q.version,
-        event: decision,
-        actorType: "customer",
-        actorName: input.name,
-        note: [input.reason, input.note].filter(Boolean).join(". ") || null,
-        at: now,
-      });
-      await tx.query(
-        `INSERT INTO audit_logs (id, organization_id, actor_type, actor_id, action, entity_type, entity_id, changes, reason, request_id, ip, user_agent)
-         VALUES ($1, $2, 'portal_customer', NULL, $3, 'quotation', $4, $5, $6, $7, $8, $9)`,
-        [
-          newId(),
-          orgId,
-          `quotation.${decision}`,
-          quotationId,
-          JSON.stringify({ version: q.version, by: input.name, channel: "customer_link" }),
-          input.reason ?? null,
-          client.requestId,
-          client.ip,
-          client.userAgent,
-        ],
-      );
-      await tx.query(
-        `INSERT INTO outbox_events (id, organization_id, event_type, subject_type, subject_id, actor_type, correlation_id, payload)
-         VALUES ($1, $2, $3, 'quotation', $4, 'portal_customer', $5, $6)`,
-        [
-          newId(),
-          orgId,
-          `quotation.${decision}`,
-          quotationId,
-          client.requestId,
-          JSON.stringify({
-            quotation_id: quotationId,
-            number: q.number,
-            version: q.version,
-            grand_total: q.grand_total,
-            channel: "customer_link",
-          }),
-        ],
-      );
-    });
+    await withTenant(this.db, orgId, (tx) =>
+      this.customerDecision(tx, orgId, quotationId, decision, input, client, "customer_link"),
+    );
     return this.publicView(token);
+  }
+
+  // ------------------------------------------------------------------ customer portal
+  // The portal module has resolved the signed-in contact's organization and company; these run in
+  // its tenant transaction and answer only for that company's quotations that were sent.
+  portalView(tx: Tx, orgId: string, companyId: string, quotationId: string) {
+    return this.customerView(tx, orgId, quotationId, companyId);
+  }
+
+  async portalPdfData(tx: Tx, companyId: string, quotationId: string) {
+    const today = await orgToday(tx, this.clock.now());
+    const quotation = await loadQuotation(tx, quotationId, today);
+    if (quotation.company_id !== companyId || quotation.status === "draft") throw notFound("Quotation");
+    return { quotation, version: await loadVersion(tx, quotationId) };
+  }
+
+  async portalDecision(
+    tx: Tx,
+    orgId: string,
+    companyId: string,
+    quotationId: string,
+    decision: "accepted" | "rejected",
+    input: { name: string; reason?: string | null; note?: string | null },
+    client: { requestId: string; ip: string | null; userAgent: string | null },
+  ) {
+    await this.customerView(tx, orgId, quotationId, companyId);
+    await this.customerDecision(tx, orgId, quotationId, decision, input, client, "portal");
+    return this.customerView(tx, orgId, quotationId, companyId);
+  }
+
+  private async customerDecision(
+    tx: Tx,
+    orgId: string,
+    quotationId: string,
+    decision: "accepted" | "rejected",
+    input: { name: string; reason?: string | null; note?: string | null },
+    client: { requestId: string; ip: string | null; userAgent: string | null },
+    channel: "customer_link" | "portal",
+  ) {
+    const today = await orgToday(tx, this.clock.now());
+    const q = await loadQuotation(tx, quotationId, today, true);
+    const now = this.clock.now();
+    await this.decide(tx, q, decision, { ...input, channel }, now);
+    await recordDocEvent(tx, orgId, {
+      documentType: "quotation",
+      documentId: quotationId,
+      version: q.version,
+      event: decision,
+      actorType: "customer",
+      actorName: input.name,
+      note: [input.reason, input.note].filter(Boolean).join(". ") || null,
+      at: now,
+    });
+    await tx.query(
+      `INSERT INTO audit_logs (id, organization_id, actor_type, actor_id, action, entity_type, entity_id, changes, reason, request_id, ip, user_agent)
+         VALUES ($1, $2, 'portal_customer', NULL, $3, 'quotation', $4, $5, $6, $7, $8, $9)`,
+      [
+        newId(),
+        orgId,
+        `quotation.${decision}`,
+        quotationId,
+        JSON.stringify({ version: q.version, by: input.name, channel }),
+        input.reason ?? null,
+        client.requestId,
+        client.ip,
+        client.userAgent,
+      ],
+    );
+    await tx.query(
+      `INSERT INTO outbox_events (id, organization_id, event_type, subject_type, subject_id, actor_type, correlation_id, payload)
+         VALUES ($1, $2, $3, 'quotation', $4, 'portal_customer', $5, $6)`,
+      [
+        newId(),
+        orgId,
+        `quotation.${decision}`,
+        quotationId,
+        client.requestId,
+        JSON.stringify({
+          quotation_id: quotationId,
+          number: q.number,
+          version: q.version,
+          grand_total: q.grand_total,
+          channel,
+        }),
+      ],
+    );
   }
 }
