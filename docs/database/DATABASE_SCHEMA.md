@@ -163,3 +163,14 @@ All five tables have forced RLS. The down migration refuses once any subscriptio
 | Functions | `app_portal_access_for_email(citext)`, `app_find_portal_link(bytea)`, `app_find_portal_session(bytea)` (SECURITY DEFINER): map an email address or a token hash to the organization and access or session id, without a tenant. |
 
 All three tables have forced RLS. The down migration turns `portal` decisions into `customer_link` before restoring the older constraint.
+
+## 0009_automation (Phase 6c, ADR-0012)
+
+| Table / change | Rules |
+|---|---|
+| `notifications` | A member's notification: `recipient_member_id`, `rule_key`, `title`, `body`, `link_path` (an app path), subject, `dedupe_key`, `emailed`, `created_at`, `read_at`. Unique `(organization_id, recipient_member_id, dedupe_key)`, so one situation notifies a person once. Trigger: only `read_at` changes, once. The app role may update only `read_at` and cannot delete. |
+| `automation_rules` | Per-organization settings of the built-in rules: `enabled`, `email`, `days` (1–365), and who changed them and when. A missing row means the rule's defaults. |
+| `outbox_consumptions` | Which outbox events a consumer has handled: primary key `(consumer, event_id)`. |
+| Functions | `app_orgs_for_automation()` (SECURITY DEFINER) lists organizations with active members for the job. |
+
+All three tables have forced RLS.

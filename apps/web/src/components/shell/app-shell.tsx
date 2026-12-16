@@ -3,9 +3,10 @@
 import { LogOut } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useSession } from "@/lib/session";
 import { NAVIGATION } from "@/lib/navigation";
+import { useResource } from "@/lib/use-resource";
 import s from "./shell.module.css";
 
 export function BrandMark() {
@@ -24,6 +25,15 @@ export function BrandMark() {
 export function AppShell({ children }: { children: ReactNode }) {
   const { me, can, switchOrganization, signOut } = useSession();
   const pathname = usePathname();
+  // Unread notifications: refreshed on every page change and once a minute.
+  const unread = useResource<{ unread: number }>("/notifications/unread-count");
+  const reloadUnread = unread.reload;
+  useEffect(() => {
+    void reloadUnread();
+    const t = setInterval(() => void reloadUnread(), 60_000);
+    return () => clearInterval(t);
+  }, [pathname, reloadUnread]);
+  const unreadCount = unread.data?.unread ?? 0;
 
   return (
     <div className={s.layout}>
@@ -69,6 +79,15 @@ export function AppShell({ children }: { children: ReactNode }) {
                     >
                       <Icon size={16} strokeWidth={1.75} aria-hidden />
                       {item.label}
+                      {item.href === "/notifications" && unreadCount > 0 ? (
+                        <span
+                          className={s.badge}
+                          data-testid="unread-badge"
+                          aria-label={`${unreadCount} unread`}
+                        >
+                          {unreadCount > 99 ? "99+" : unreadCount}
+                        </span>
+                      ) : null}
                     </Link>
                   );
                 })}

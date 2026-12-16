@@ -29,12 +29,14 @@ import {
   Globe,
   Repeat,
   LineChart,
+  Bell,
+  Zap,
 } from "lucide-react";
 
 /**
  * Sidebar navigation. An item shows only when the user has its permission (UI convenience;
  * the API enforces access). Sections for modules that are not built yet are not shown, so the
- * product never presents dead links. Planned next: notifications and automation (Phase 6c).
+ * product never presents dead links.
  */
 export interface NavItem {
   label: string;
@@ -52,6 +54,7 @@ export const NAVIGATION: NavSection[] = [
     title: t("nav.overview"),
     items: [
       { label: t("nav.dashboard"), href: "/dashboard", icon: LayoutDashboard },
+      { label: t("nav.notifications"), href: "/notifications", icon: Bell },
       { label: t("nav.reports"), href: "/reports", icon: LineChart, permission: "report:read" },
       { label: t("nav.activities"), href: "/activities", icon: CalendarCheck, permission: "activity:read" },
     ],
@@ -126,6 +129,7 @@ export const NAVIGATION: NavSection[] = [
         icon: CreditCard,
         permission: "billing_settings:manage",
       },
+      { label: t("nav.automation"), href: "/settings/automation", icon: Zap, permission: "org:read" },
       { label: t("nav.users"), href: "/settings/members", icon: Users, permission: "member:read" },
       { label: t("nav.teams"), href: "/settings/teams", icon: UserCog, permission: "team:read" },
       { label: t("nav.roles"), href: "/settings/roles", icon: Shield, permission: "role:read" },

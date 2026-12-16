@@ -6,6 +6,12 @@ All notable changes to VEYRA Sales. Format: [Keep a Changelog](https://keepachan
 
 ### Added
 
+- Notifications and workflow automation (Phase 6c, ADR-0012):
+  - Nine built-in rules: follow-up reminders, deals going quiet, quotations about to expire or lapsed, overdue invoices, inactive customers, leads and deals assigned, deals won or lost, quotation answers, and payments received.
+  - Each rule can be turned on or off, can send an email copy, and can change its number of days where it has one (Settings → Automation, owners and administrators). Changes are audited.
+  - Notifications page with unread and all views, mark read and mark all read, and an unread badge in the sidebar.
+  - The background job runs the rules every 5 minutes, and owners can check them now. Each situation notifies a person once, and nobody is told about their own action.
+  - Migration `0009_automation`. New outbox events `lead.assigned` and `deal.assigned`.
 - Role-aware dashboard (Phase 6b, ADR-0011):
   - Sales metrics: total, new and qualified leads, conversion, open deals, pipeline and weighted value, deals won and lost, win rate, average deal size and sales cycle.
   - Billing metrics: invoices issued, paid, partly paid, unpaid and overdue; invoiced, collected, outstanding and overdue amounts per currency.

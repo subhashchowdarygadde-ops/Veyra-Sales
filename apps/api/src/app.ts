@@ -72,6 +72,7 @@ import {
   webhookRoutes,
   type Adapters,
 } from "./modules/gateway/index.js";
+import { AutomationService, NotificationService, automationRoutes } from "./modules/automation/index.js";
 import { DashboardService, ReportService, reportRoutes } from "./modules/reports/index.js";
 import { SubscriptionService, subscriptionRoutes } from "./modules/subscription/index.js";
 import {
@@ -324,6 +325,10 @@ export async function buildApp({
       await v1.register(reportRoutes, {
         reports: new ReportService(db, clock, new ReceivablesService(db, clock)),
         dashboard: new DashboardService(db, clock),
+      });
+      await v1.register(automationRoutes, {
+        automation: new AutomationService(db, clock, config.WEB_PUBLIC_URL),
+        notifications: new NotificationService(db, clock),
       });
       const portalAuth = new PortalAuthService(db, clock, config.WEB_PUBLIC_URL);
       await v1.register(portalAccessRoutes, { auth: portalAuth });

@@ -3,7 +3,7 @@
 Statuses: Not Started · Planned · In Progress · Implemented · Testing · Verified · Blocked
 "Verified" means tests were executed and passed. Test evidence: `docs/testing/TEST_REPORT.md`.
 
-Last updated: 16 Dec 2026 (Phase 6b)
+Last updated: 16 Dec 2026 (Phase 6c)
 
 ## Phase 0: Discovery and blueprint: Implemented (awaiting product-owner review)
 
@@ -105,15 +105,15 @@ Out of scope for the MVP: multiple legal entities, e-invoicing, automatic US tax
 | 5c Recurring invoice schedules and subscriptions (plans, trials, terms and renewal, pause and resume, cancellation, proration, failed-payment follow-up, billing history, background job)                  | Implemented; verified by API, database and browser tests. No automatic card or UPI Autopay charging (ADR-0008 §13) | `apps/api/test/subscriptions.test.ts` (15), `database/tests/subscription-schema.test.ts` (4), E2E-SUB-001, ADR-0008 |
 | 5d Customer portal (access by the seller, one-time email links, separate portal sessions; invoices, quotations accept/reject, payments and receipts, credit notes, statement, pay online, contact details) | Implemented; verified by API, database and browser tests                                                           | `apps/api/test/portal.test.ts` (9), `database/tests/portal-schema.test.ts` (3), E2E-PRT-001, ADR-0009               |
 
-## Phase 6: Analytics and automation: In Progress
+## Phase 6: Analytics and automation: Implemented (awaiting review)
 
-| Part                                                                                                                               | Status                                         | Evidence                                                     |
-| ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------ |
-| 6a Reports (12 reports of Module N with filters, date ranges, totals per currency, drill-down links, audited CSV export)           | Implemented; verified by API and browser tests | `apps/api/test/reports.test.ts` (6), E2E-RPT-001, ADR-0010   |
-| 6b Role-aware dashboard (sales and billing metrics, action center, period, owner, team and pipeline filters, blocks by permission) | Implemented; verified by API and browser tests | `apps/api/test/dashboard.test.ts` (3), E2E-DSH-001, ADR-0011 |
-| 6c Notifications, reminders and workflow automation                                                                                | Planned                                        | —                                                            |
+| Part                                                                                                                                                                                                | Status                                                   | Evidence                                                                                                      |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| 6a Reports (12 reports of Module N with filters, date ranges, totals per currency, drill-down links, audited CSV export)                                                                            | Implemented; verified by API and browser tests           | `apps/api/test/reports.test.ts` (6), E2E-RPT-001, ADR-0010                                                    |
+| 6b Role-aware dashboard (sales and billing metrics, action center, period, owner, team and pipeline filters, blocks by permission)                                                                  | Implemented; verified by API and browser tests           | `apps/api/test/dashboard.test.ts` (3), E2E-DSH-001, ADR-0011                                                  |
+| 6c Notifications and workflow automation (9 built-in rules with on/off, email copy and days settings; notifications inbox and unread badge; background job over outbox events and scheduled checks) | Implemented; verified by database, API and browser tests | `database/tests/automation-schema.test.ts` (3), `apps/api/test/automation.test.ts` (5), E2E-AUT-001, ADR-0012 |
 
-Known limitations (6a, 6b): no charts, scheduled reports or exchange-rate conversion; reports and the dashboard read live tables with no pre-aggregation; dashboard thresholds (14 days quiet, 7 days due soon, 7 days recently won) are fixed for now.
+Known limitations (6a, 6b): no charts, scheduled reports or exchange-rate conversion; reports and the dashboard read live tables with no pre-aggregation; dashboard thresholds (14 days quiet, 7 days due soon, 7 days recently won) are fixed for now. 6c: built-in rules only (no custom rule builder or automatic task creation), no per-person mute settings or push notifications.
 
 ## Phase 7
 

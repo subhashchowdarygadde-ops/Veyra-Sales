@@ -74,6 +74,18 @@
   color: var(--n-700);
   font-size: var(--text-sm);
 }
+.badge {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--accent-600);
+  color: #fff;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
 .link:hover {
   background: var(--n-50);
   text-decoration: none;

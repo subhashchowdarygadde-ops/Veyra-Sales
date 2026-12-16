@@ -1,6 +1,7 @@
 import type { FastifyBaseLogger } from "fastify";
 import type { AppConfig } from "./config/env.js";
 import { onlinePaymentsFor, subscriptionsFor } from "./app.js";
+import { AutomationService } from "./modules/automation/index.js";
 import { ReminderService } from "./modules/billing/index.js";
 import type { Clock } from "./shared/clock.js";
 import type { Db } from "./shared/db.js";
@@ -8,7 +9,8 @@ import { EmailDeliveryWorker, SmtpTransport } from "./shared/email.js";
 
 /**
  * In-process background jobs: email delivery every 30 seconds (when a transport is configured)
- * and scheduled payment reminders once a day. Safe to run in several instances: email rows are
+ * scheduled payment reminders once a day, recurring billing, online payment follow-up, and
+ * notifications and automation rules every 5 minutes. Safe to run in several instances: email rows are
  * claimed with SKIP LOCKED and each reminder is unique per invoice and offset.
  */
 export function startBackgroundJobs(config: AppConfig, db: Db, clock: Clock, log: FastifyBaseLogger) {
@@ -71,6 +73,21 @@ export function startBackgroundJobs(config: AppConfig, db: Db, clock: Clock, log
         .catch((err) => log.error({ err }, "online payments job failed"))
         .finally(() => (gatewayRunning = false));
     }, config.GATEWAY_JOB_INTERVAL_SECONDS * 1000),
+  );
+  // Notifications and automation rules: new outbox events and scheduled checks, every 5 minutes
+  // (events are claimed with SKIP LOCKED; each situation notifies a person once).
+  const automation = new AutomationService(db, clock, config.WEB_PUBLIC_URL);
+  let automationRunning = false;
+  timers.push(
+    setInterval(() => {
+      if (automationRunning) return;
+      automationRunning = true;
+      automation
+        .runDue()
+        .then((r) => r.notifications + r.errors > 0 && log.info(r, "automation"))
+        .catch((err) => log.error({ err }, "automation failed"))
+        .finally(() => (automationRunning = false));
+    }, 5 * 60_000),
   );
   return () => timers.forEach(clearInterval);
 }

@@ -382,6 +382,13 @@ export class DealService {
         const set = setClause(changes, ctx.userId);
         await tx.query(`UPDATE deals SET ${set.sql} WHERE id = $1`, [id, ...set.values]);
         await writeAudit(tx, ctx, { action: "deal.updated", entityType: "deal", entityId: id, changes });
+        if (changes.owner_member_id)
+          await enqueueEvent(tx, ctx, {
+            type: "deal.assigned",
+            subjectType: "deal",
+            subjectId: id,
+            data: { deal_id: id, from: changes.owner_member_id.from, to: changes.owner_member_id.to },
+          });
       }
       if (tags) await setTags(tx, ctx.orgId, "deal", id, tags);
       return (await withTags(tx, "deal", [await loadDeal(tx, id)]))[0];

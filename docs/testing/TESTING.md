@@ -91,3 +91,15 @@ E2E-RPT-001 runs the catalogue, the invoice register (totals, status filter, CSV
 4. Amounts stay per currency.
 
 E2E-DSH-001 checks the tiles, the action center, the period filter and a drill-down from the action center in the browser.
+
+## Notifications and automation
+
+`database/tests/automation-schema.test.ts` (DB-AUT-*) checks forced row-level security, one notification per recipient and dedupe key, read-once, and one consumption per outbox event. `apps/api/test/automation.test.ts` (AUT-*, NTF-*) runs the engine directly (`AutomationService.runForOrg`) on a real database. Outbox events are stamped by PostgreSQL with real time, so "later" in these tests is measured from the real time, not from the fixed test date. Cases every change must keep passing:
+
+1. Each rule notifies the right people, never the person who acted.
+2. Running twice adds nothing, and old or disabled events are not announced later.
+3. A new quiet spell or a new due date notifies again; the same one does not.
+4. Email copies are queued only for rules with email on, and link to `WEB_PUBLIC_URL`.
+5. Nobody can read or mark another member's notifications.
+
+E2E-AUT-001 turns on an email copy, checks the rules now, follows the unread badge to Notifications, opens the reminder and sees the badge clear.
