@@ -174,3 +174,10 @@ All three tables have forced RLS. The down migration turns `portal` decisions in
 | Functions | `app_orgs_for_automation()` (SECURITY DEFINER) lists organizations with active members for the job. |
 
 All three tables have forced RLS.
+
+## 0010_security (Phase 7b, ADR-0014)
+
+- `users`: `failed_login_count` (wrong passwords in a row), `locked_until` (sign-in refused until then), `password_changed_at`.
+- `password_resets`: one row per emailed reset link: `user_id`, `token_hash` (SHA-256 of the token, unique), `created_at`, `expires_at`, `used_at`, `ip`. A trigger lets `used_at` be set once and nothing else change. Global (no organization), like `users` and `sessions`; the app role may select, insert and set `used_at`, never delete.
+- `email_messages.organization_id` is now nullable for system emails. Row-level security hides those rows from every organization; only `app_queue_system_email(...)` (SECURITY DEFINER) inserts them. `app_claim_email_messages` sends them as "VEYRA Sales".
+- The down migration deletes queued system emails and restores the previous definitions.

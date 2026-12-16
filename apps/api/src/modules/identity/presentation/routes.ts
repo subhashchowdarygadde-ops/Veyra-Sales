@@ -12,6 +12,7 @@ import {
 import { newToken } from "../../../shared/ids.js";
 import type { AuthProvider } from "../application/auth-provider.js";
 import type { IdentityService } from "../application/identity-service.js";
+import type { PasswordService } from "../application/password-service.js";
 
 export const Email = z.string().trim().toLowerCase().email().max(254);
 // NIST SP 800-63B: length over composition rules. 12+ chars, max 128 to bound hashing cost.
@@ -21,6 +22,7 @@ export const PersonName = z.string().trim().min(1).max(200);
 export interface IdentityRouteDeps {
   auth: AuthProvider;
   identity: IdentityService;
+  passwords: PasswordService;
   cookies: SessionCookieOptions;
   authRateLimit: number;
 }
@@ -65,6 +67,55 @@ export const identityRoutes: FastifyPluginAsync<IdentityRouteDeps> = async (app,
     clearSessionCookies(reply);
     return ok(req, { signed_out: true });
   });
+
+  // ---- passwords (ADR-0014)
+  r.post(
+    "/auth/password",
+    {
+      config: authLimit,
+      schema: {
+        tags: ["auth"],
+        body: z.object({ current_password: z.string().min(1).max(128), new_password: Password }).strict(),
+      },
+    },
+    async (req) => {
+      const p = requireUser(req);
+      const result = await deps.passwords.change(
+        p.userId,
+        p.sessionId,
+        req.body.current_password,
+        req.body.new_password,
+      );
+      req.log.info({ userId: p.userId }, "password changed");
+      return ok(req, { changed: true, ...result });
+    },
+  );
+
+  r.post(
+    "/auth/password-reset/request",
+    { config: authLimit, schema: { tags: ["auth"], body: z.object({ email: Email }).strict() } },
+    async (req, reply) => {
+      await deps.passwords.requestReset(req.body.email, clientInfo(req).ip);
+      // The same answer whether or not the email has an account.
+      return reply.code(202).send(ok(req, { sent: true }));
+    },
+  );
+
+  r.post(
+    "/auth/password-reset",
+    {
+      config: authLimit,
+      schema: {
+        tags: ["auth"],
+        body: z.object({ token: z.string().min(20).max(200), new_password: Password }).strict(),
+      },
+    },
+    async (req, reply) => {
+      await deps.passwords.reset(req.body.token, req.body.new_password);
+      clearSessionCookies(reply);
+      return ok(req, { reset: true });
+    },
+  );
 
   r.get("/me", { schema: { tags: ["auth"] } }, async (req) => {
     const p = requireUser(req);

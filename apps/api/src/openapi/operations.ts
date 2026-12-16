@@ -12,6 +12,9 @@ export const OPERATION_SUMMARIES: Record<string, string> = {
   "POST /auth/signup": "Create a user account and sign in",
   "POST /auth/login": "Sign in with email and password",
   "POST /auth/logout": "Sign out and end the session",
+  "POST /auth/password": "Change the signed-in user's password; other sessions end",
+  "POST /auth/password-reset/request": "Email a one-time password reset link (same answer for any address)",
+  "POST /auth/password-reset": "Set a new password with a reset link; every session ends",
   "GET /me": "The signed-in user and their organizations",
   "GET /me/permissions": "Permissions and record scope of the signed-in member",
   "POST /organizations": "Create an organization; the caller becomes its owner",
@@ -268,9 +271,14 @@ export function accessFor(method: string, path: string): Access {
   if (p === "/openapi.json") return "public";
   if (p.startsWith("/public/") || p.startsWith("/webhooks/")) return "public";
   if (
-    ["POST /auth/signup", "POST /auth/login", "POST /auth/logout", "POST /invitations/accept"].includes(
-      `${method} ${p}`,
-    )
+    [
+      "POST /auth/signup",
+      "POST /auth/login",
+      "POST /auth/logout",
+      "POST /auth/password-reset/request",
+      "POST /auth/password-reset",
+      "POST /invitations/accept",
+    ].includes(`${method} ${p}`)
   )
     return "public"; // accepting an invitation can create the account
 

@@ -55,3 +55,10 @@ The email worker claims messages with `SKIP LOCKED`, so a second worker would no
 - The API must be reachable from the gateway at `API_PUBLIC_URL` (webhook endpoint `/api/v1/webhooks/{provider}/{token}`) over HTTPS. Outbound HTTPS to `api.stripe.com` and `api.razorpay.com` must be allowed.
 - `JOBS_ENABLED=true` on one or more instances runs webhook retries and checkout read-backs every `GATEWAY_JOB_INTERVAL_SECONDS` (default 120). Safe on several instances: processing takes a row lock on each checkout.
 - Before go-live, run the Stripe test-mode checklist in docs/testing/TESTING.md with real test keys.
+
+## Security settings (Phase 7b)
+
+- Production refuses to start unless `WEB_PUBLIC_URL` and `API_PUBLIC_URL` use https and `SESSION_SECRET` has at least 48 characters (generate it, do not type it).
+- `SESSION_IDLE_MINUTES` (60), `LOGIN_LOCKOUT_THRESHOLD` (10), `LOGIN_LOCKOUT_MINUTES` (15) and `PASSWORD_RESET_TTL_MINUTES` (30) can be tuned; the defaults follow the security review.
+- Password reset and lockout emails need email delivery (`EMAIL_TRANSPORT=smtp`); without it they stay queued and users cannot recover their passwords.
+- The web app sends HSTS (two years, subdomains included) in production builds: serve every subdomain over HTTPS before enabling it on a real domain.

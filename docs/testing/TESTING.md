@@ -113,3 +113,7 @@ E2E-AUT-001 turns on an email copy, checks the rules now, follows the unread bad
 3. API-CON-001: every event type the code writes is in the catalogue, every catalogued type is written somewhere, and nothing inserts into `outbox_events` except the checked writer.
 
 Because `enqueueEvent` checks every event, the whole API suite also checks the payloads it writes: it writes all 31 event types at least once (measured on 16 Dec 2026). After changing a route or an event, regenerate with `pnpm --filter @veyra-sales/api openapi` and `pnpm --filter @veyra-sales/contracts generate`.
+
+## Security
+
+`database/tests/security-schema.test.ts` (DB-SEC-*) checks the whole schema, so it also covers future migrations: every table except the global identity tables has forced row-level security and a policy; the app role cannot bypass RLS, create objects or delete identity and audit records; every SECURITY DEFINER function pins `search_path` and is not executable by PUBLIC. `apps/api/test/security.test.ts` (SEC-*) moves the test clock to check the idle limit, the lockout and its expiry, password change, the reset link (single use, expiry, per-account limit, no enumeration, only the hash stored), that system emails are invisible to organizations, and the production start-up checks. E2E-SEC-001 runs change, forgot and reset in the browser under the production build's Content Security Policy, which every other browser test also runs under. The findings these tests guard are listed in `docs/security/SECURITY_REVIEW.md`.

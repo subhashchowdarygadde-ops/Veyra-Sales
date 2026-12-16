@@ -12,6 +12,13 @@ const EnvSchema = z.object({
   WEB_PUBLIC_URL: z.string().url().default("http://localhost:3000"),
   SESSION_SECRET: z.string().min(32),
   SESSION_TTL_HOURS: z.coerce.number().positive().default(12),
+  /** A staff session with no request for this long ends (the absolute limit is SESSION_TTL_HOURS). */
+  SESSION_IDLE_MINUTES: z.coerce.number().int().positive().default(60),
+  /** Wrong passwords in a row before an account refuses sign-in for LOGIN_LOCKOUT_MINUTES. */
+  LOGIN_LOCKOUT_THRESHOLD: z.coerce.number().int().min(3).default(10),
+  LOGIN_LOCKOUT_MINUTES: z.coerce.number().int().positive().default(15),
+  /** How long an emailed password reset link works. */
+  PASSWORD_RESET_TTL_MINUTES: z.coerce.number().int().min(5).max(120).default(30),
   INVITATION_TTL_HOURS: z.coerce.number().positive().default(72),
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(300),
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
@@ -65,6 +72,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       parsed.data.RAZORPAY_API_BASE !== "https://api.razorpay.com")
   ) {
     throw new Error("Gateway API base URLs cannot be overridden in production");
+  }
+  if (parsed.data.NODE_ENV === "production") {
+    // Session cookies are Secure in production, so the public URLs must be HTTPS or sign-in breaks;
+    // links in emails (password reset, portal sign-in, shared documents) must not travel in clear text.
+    for (const key of ["WEB_PUBLIC_URL", "API_PUBLIC_URL"] as const) {
+      if (!parsed.data[key].startsWith("https://")) throw new Error(`${key} must use https in production`);
+    }
+    if (parsed.data.SESSION_SECRET.length < 48 || new Set(parsed.data.SESSION_SECRET).size < 16) {
+      throw new Error("SESSION_SECRET must be a long random value in production (48+ characters)");
+    }
   }
   return parsed.data;
 }

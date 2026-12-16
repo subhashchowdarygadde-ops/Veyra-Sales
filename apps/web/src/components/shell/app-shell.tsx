@@ -97,9 +97,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
         <div className={s.footer}>
           <div className={s.user}>
-            <span className={s.userName} title={me.user.email}>
+            <Link href="/account" className={s.userName} title={`${me.user.email}: your account`}>
               {me.user.name}
-            </span>
+            </Link>
             <button
               type="button"
               onClick={() => void signOut()}

@@ -34,6 +34,7 @@ import {
   IdentityService,
   LocalAuthProvider,
   identityRoutes,
+  PasswordService,
   type AuthProvider,
 } from "./modules/identity/index.js";
 import {
@@ -155,7 +156,24 @@ export async function buildApp({
   await app.register(swagger, openApiOptions);
   if (config.NODE_ENV !== "production") await app.register(swaggerUi, { routePrefix: "/api/docs" });
 
-  const auth = authProvider ?? new LocalAuthProvider(db, clock, config.SESSION_TTL_HOURS);
+  const passwords = new PasswordService(db, clock, {
+    resetTtlMinutes: config.PASSWORD_RESET_TTL_MINUTES,
+    lockoutMinutes: config.LOGIN_LOCKOUT_MINUTES,
+    webPublicUrl: config.WEB_PUBLIC_URL,
+  });
+  const auth =
+    authProvider ??
+    new LocalAuthProvider(
+      db,
+      clock,
+      config.SESSION_TTL_HOURS,
+      {
+        idleMinutes: config.SESSION_IDLE_MINUTES,
+        lockoutThreshold: config.LOGIN_LOCKOUT_THRESHOLD,
+        lockoutMinutes: config.LOGIN_LOCKOUT_MINUTES,
+      },
+      (user) => passwords.notifyLocked(user),
+    );
   const identity = new IdentityService(db, clock, config.SESSION_TTL_HOURS);
   const cookies = { secure: config.NODE_ENV === "production", ttlHours: config.SESSION_TTL_HOURS };
 
@@ -263,6 +281,7 @@ export async function buildApp({
       await v1.register(identityRoutes, {
         auth,
         identity,
+        passwords,
         cookies,
         authRateLimit: config.AUTH_RATE_LIMIT_PER_MINUTE,
       });
