@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+**/.next
+**/test-results
+**/playwright-report
+**/*.tsbuildinfo
+.git
+.env
+.env.*
+!.env.example
+docs
+# End-to-end tests use the database package, which the web image does not contain.
+apps/web/tests
+apps/web/playwright.config.ts

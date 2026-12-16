@@ -6,6 +6,13 @@ All notable changes to VEYRA Sales. Format: [Keep a Changelog](https://keepachan
 
 ### Added
 
+- Performance, backup and production readiness (Phase 7c):
+  - Load test of 20 screens with a year of data for a busy organization (`docs/performance/PERFORMANCE_REPORT.md`); seeding and load scripts in `apps/api/test/perf`.
+  - Migration `0011_performance`: email and phone duplicate checks use indexes under row-level security (lead import of 1,000 rows: 18 s to 0.4 s); every paged list reads from an index in its order (owner's leads list: 23 ms to 2 ms). Emails on leads and contacts must be stored in lower case.
+  - Backup and restore drill (`pnpm --filter @veyra-sales/database backup:drill`) that proves a restored copy is identical and still isolated (`docs/operations/BACKUP_AND_RESTORE.md`).
+  - Container images for the API and worker, migrations and web app (`infra/docker`), built, migrated, started and smoke-tested together in CI.
+  - `docs/deployment/PRODUCTION_CHECKLIST.md` and `docs/deployment/RELEASE_READINESS.md` (not ready for production yet: what is verified and what is open).
+
 - Security review and hardening (Phase 7b, ADR-0014, `docs/security/SECURITY_REVIEW.md`):
   - Change password on "Your account" (click your name in the sidebar); other sessions end.
   - "Forgot your password?": a one-time reset link by email (30 minutes, single use, same answer for any address); every session ends.

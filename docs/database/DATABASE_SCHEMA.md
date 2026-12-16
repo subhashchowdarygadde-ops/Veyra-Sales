@@ -181,3 +181,10 @@ All three tables have forced RLS.
 - `password_resets`: one row per emailed reset link: `user_id`, `token_hash` (SHA-256 of the token, unique), `created_at`, `expires_at`, `used_at`, `ip`. A trigger lets `used_at` be set once and nothing else change. Global (no organization), like `users` and `sessions`; the app role may select, insert and set `used_at`, never delete.
 - `email_messages.organization_id` is now nullable for system emails. Row-level security hides those rows from every organization; only `app_queue_system_email(...)` (SECURITY DEFINER) inserts them. `app_claim_email_messages` sends them as "VEYRA Sales".
 - The down migration deletes queued system emails and restores the previous definitions.
+
+## 0011_performance (Phase 7c, docs/performance/PERFORMANCE_REPORT.md)
+
+- Duplicate lookups by email: under forced row-level security an index is used only for leakproof operators, and `citext` "=" is not. Queries compare `email::text = $1` with a lower-cased value, served by `leads_email_text_idx` and `contacts_email_text_idx` on `(organization_id, (email::text))` (the old `leads_email_idx` is dropped). CHECK constraints `leads_email_lower` and `contacts_email_lower` keep stored emails lower case, so the text comparison finds every match. `contacts_email_uniq` (citext) still enforces case-insensitive uniqueness.
+- `leads_phone_idx` on `(organization_id, phone)` for the phone duplicate check.
+- `<table>_list_idx` on `(organization_id, created_at DESC, id DESC)` for every paged list: leads, contacts, companies, deals, activities, quotations, sales orders, products, invoices, payments, credit notes, subscriptions.
+- Rule for new queries on tenant tables: compare with leakproof operators (text, uuid, integer, date, timestamp "=" and ranges are; `citext` and `ILIKE` are not), and check the plan as the app role with `app.org_id` set, not as a superuser.

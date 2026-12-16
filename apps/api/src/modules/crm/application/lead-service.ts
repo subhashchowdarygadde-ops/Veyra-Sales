@@ -88,7 +88,7 @@ async function findLeadDuplicates(
   if (email) {
     const { rows } = await tx.query(
       `SELECT id, number, first_name, last_name FROM leads
-        WHERE email = $1 AND archived_at IS NULL AND status NOT IN ('converted', 'lost') AND ($2::uuid IS NULL OR id <> $2) LIMIT 3`,
+        WHERE email::text = $1 AND archived_at IS NULL AND status NOT IN ('converted', 'lost') AND ($2::uuid IS NULL OR id <> $2) LIMIT 3`,
       [email, exceptId ?? null],
     );
     out.push(
