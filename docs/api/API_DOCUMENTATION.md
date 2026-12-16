@@ -229,3 +229,20 @@ Report keys and data permissions:
 - `receivables`, `ageing` and `customer_revenue`: `receivable:read`. Receivables and ageing are as of `to`.
 
 Rows are limited to the caller's record scope. Totals are one row per currency. CSV (`format=csv`) has the column labels as headers, then the rows and the totals, and writes the audit action `report.exported`.
+
+## Endpoints (Phase 6b: dashboard, ADR-0011)
+
+| Endpoint | Permission | Notes |
+|---|---|---|
+| `GET /dashboard?from=&to=&owner_member_id=&team_id=&pipeline_id=` | Any member. Each block needs its own read permission | Returns `period`, `today` (organization's date), `base_currency`, `leads`, `deals` (with `by_currency`), `invoices` (with `by_currency`), `actions` and `thresholds`. 422 when `from` is after `to` or the team is unknown |
+
+The blocks:
+- `leads` (`lead:read`): `{total, qualified, new, converted, conversion_rate}`.
+- `deals` (`deal:read`): `{open, won, lost, win_rate, sales_cycle_days, by_currency[{currency, open_deals, pipeline_value, weighted_value, won_deals, won_value, average_deal_size}]}`.
+- `invoices` (`invoice:read`): `{issued, paid, partially_paid, unpaid, overdue, by_currency[{currency, invoiced, collected, outstanding, overdue}]}`.
+- `actions.*`: each is `{count, items}` (first 5 items) or `null` without the permission:
+  - `deals_without_next_activity`, `stale_deals` and `recently_won` need `deal:read`;
+  - `quotations_awaiting_response` needs `quotation:read`;
+  - `invoices_due_soon` and `overdue_invoices` need `invoice:read`.
+
+Every block is limited to the caller's record scope. The owner, team and pipeline filters only narrow it. The pipeline filter applies to deals.

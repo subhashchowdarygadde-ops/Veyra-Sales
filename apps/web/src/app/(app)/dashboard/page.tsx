@@ -7,14 +7,13 @@ import { useResource } from "@/lib/use-resource";
 import { Loading, PageHeader, Panel, Section } from "@/components/ui";
 import { ActivityRow } from "@/components/crm/activity-panel";
 import { crmStyles as cs } from "@/components/crm/common";
-import type { Activity, Pipeline } from "@/lib/crm";
-import { formatMoneyList } from "@/lib/format";
-import { fromMinor, toMinor } from "@/lib/billing";
+import type { Activity } from "@/lib/crm";
+import { Overview } from "@/components/dashboard/overview";
 
 /**
- * Dashboard: setup checklist and the CRM action center (activities due, follow-ups, pipeline),
- * all computed from real data. Billing metrics arrive with the billing modules; no placeholder
- * numbers are shown in the meantime.
+ * Dashboard (spec §4.1, ADR-0011): setup checklist, the user's own follow-ups, then sales and
+ * billing metrics and the action center for the chosen period and filters. Every figure comes from
+ * the API for the records the user's role can see; blocks the role cannot see are not shown.
  */
 export default function DashboardPage() {
   const session = useSession();
@@ -72,22 +71,14 @@ export default function DashboardPage() {
           )}
         </Section>
       ) : null}
-      <ActionCenter />
+      <MyFollowUps />
+      <Overview />
     </>
   );
 }
 
-interface BoardSummary {
-  stages: {
-    id: string;
-    name: string;
-    kind: string;
-    deal_count: number;
-    totals: { currency: string; value: string; weighted_value: string }[];
-  }[];
-}
-
-function ActionCenter() {
+/** Follow-ups assigned to the signed-in user: overdue and due today (spec §4.1 action center). */
+function MyFollowUps() {
   const { can } = useSession();
   const canActivities = can("activity:read");
   const summary = useResource<{ overdue: number; today: number; upcoming: number }>(
@@ -96,80 +87,52 @@ function ActionCenter() {
   const due = useResource<Activity[]>(canActivities ? "/activities?view=today&limit=5" : null);
   const overdue = useResource<Activity[]>(canActivities ? "/activities?view=overdue&limit=5" : null);
   const followUps = useResource<unknown[]>(can("lead:read") ? "/leads?follow_up_due=true&limit=100" : null);
-  const pipelines = useResource<Pipeline[]>(can("deal:read") ? "/pipelines" : null);
-  const main = pipelines.data?.find((p) => p.is_default);
-  const board = useResource<BoardSummary>(main ? `/pipelines/${main.id}/board?per_stage=1` : null);
-  if (!canActivities && !can("deal:read")) return null;
-  const open = board.data?.stages.filter((s) => s.kind === "open") ?? [];
-  // Pipeline value per currency, summed exactly; currencies are never added together.
-  const sum = (key: "value" | "weighted_value") => {
-    const by = new Map<string, bigint>();
-    for (const st of open)
-      for (const t of st.totals) by.set(t.currency, (by.get(t.currency) ?? 0n) + toMinor(t[key], t.currency));
-    return [...by].map(([currency, v]) => ({ currency, value: fromMinor(v, currency) }));
-  };
+  if (!canActivities) return null;
   const reload = () => {
     void due.reload();
     void overdue.reload();
     void summary.reload();
   };
-
+  const items = [
+    ...(overdue.data ?? []),
+    ...(due.data ?? []).filter((a) => !overdue.data?.some((o) => o.id === a.id)),
+  ];
   return (
-    <>
-      <dl className={cs.stats}>
-        {summary.data ? (
-          <>
-            <div className={cs.stat}>
-              <dt>Overdue</dt>
-              <dd style={{ color: summary.data.overdue ? "var(--danger-600)" : undefined }}>
-                {summary.data.overdue}
-              </dd>
-            </div>
-            <div className={cs.stat}>
-              <dt>Due today</dt>
-              <dd>{summary.data.today}</dd>
-            </div>
-          </>
-        ) : null}
-        {followUps.data ? (
-          <div className={cs.stat}>
-            <dt>Lead follow-ups due</dt>
-            <dd>
-              <Link href="/leads">{followUps.data.length >= 100 ? "100+" : followUps.data.length}</Link>
-            </dd>
-          </div>
-        ) : null}
-        {board.data ? (
-          <>
-            <div className={cs.stat}>
-              <dt>Open pipeline ({open.reduce((n, s) => n + s.deal_count, 0)} deals)</dt>
-              <dd>{formatMoneyList(sum("value"))}</dd>
-            </div>
-            <div className={cs.stat}>
-              <dt>Weighted pipeline</dt>
-              <dd>{formatMoneyList(sum("weighted_value"))}</dd>
-            </div>
-          </>
-        ) : null}
-      </dl>
-      {canActivities ? (
-        <Panel title="Needs your attention">
-          {(overdue.data?.length ?? 0) + (due.data?.length ?? 0) === 0 ? (
-            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-              Nothing overdue or due today. <Link href="/activities">See all activities</Link>
-            </p>
-          ) : (
-            <ul className={cs.timeline} aria-label="Needs your attention">
-              {[
-                ...(overdue.data ?? []),
-                ...(due.data ?? []).filter((a) => !overdue.data?.some((o) => o.id === a.id)),
-              ].map((a) => (
-                <ActivityRow key={a.id} a={a} onChanged={reload} showContext />
-              ))}
-            </ul>
-          )}
-        </Panel>
-      ) : null}
-    </>
+    <Panel
+      title="Your follow-ups"
+      actions={
+        <span className="muted" style={{ fontSize: 13 }} data-testid="my-follow-ups">
+          {summary.data ? (
+            <>
+              <span style={{ color: summary.data.overdue ? "var(--danger-600)" : undefined }}>
+                {summary.data.overdue} overdue
+              </span>{" "}
+              · {summary.data.today} due today
+            </>
+          ) : null}
+          {followUps.data ? (
+            <>
+              {" "}
+              ·{" "}
+              <Link href="/leads">
+                {followUps.data.length >= 100 ? "100+" : followUps.data.length} lead follow-ups due
+              </Link>
+            </>
+          ) : null}
+        </span>
+      }
+    >
+      {items.length === 0 ? (
+        <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+          Nothing overdue or due today. <Link href="/activities">See all activities</Link>
+        </p>
+      ) : (
+        <ul className={cs.timeline} aria-label="Needs your attention">
+          {items.map((a) => (
+            <ActivityRow key={a.id} a={a} onChanged={reload} showContext />
+          ))}
+        </ul>
+      )}
+    </Panel>
   );
 }

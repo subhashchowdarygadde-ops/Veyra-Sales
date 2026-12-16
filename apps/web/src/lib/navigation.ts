@@ -34,7 +34,7 @@ import {
 /**
  * Sidebar navigation. An item shows only when the user has its permission (UI convenience;
  * the API enforces access). Sections for modules that are not built yet are not shown, so the
- * product never presents dead links. Planned next: the role-aware dashboard and automation (rest of Phase 6).
+ * product never presents dead links. Planned next: notifications and automation (Phase 6c).
  */
 export interface NavItem {
   label: string;

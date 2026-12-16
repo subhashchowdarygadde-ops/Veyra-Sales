@@ -4,10 +4,12 @@ import { z } from "zod";
 import { ok, requireTenant } from "../../../shared/http.js";
 import { toCsv } from "../../crm/index.js";
 import { CurrencyCode } from "../../sales/index.js";
+import type { DashboardService } from "../application/dashboard-service.js";
 import { reportCsv, type ReportService } from "../application/report-service.js";
 
 export interface ReportRouteDeps {
   reports: ReportService;
+  dashboard: DashboardService;
 }
 
 const DateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
@@ -29,6 +31,23 @@ const ReportQuery = z.object({
 export const reportRoutes: FastifyPluginAsync<ReportRouteDeps> = async (app, deps) => {
   const r = app.withTypeProvider<ZodTypeProvider>();
   const tags = ["reports"];
+
+  r.get(
+    "/dashboard",
+    {
+      schema: {
+        tags: ["dashboard"],
+        querystring: z.object({
+          from: DateOnly.optional(),
+          to: DateOnly.optional(),
+          owner_member_id: Id.optional(),
+          team_id: Id.optional(),
+          pipeline_id: Id.optional(),
+        }),
+      },
+    },
+    async (req) => ok(req, await deps.dashboard.get(requireTenant(req), req.query)),
+  );
 
   r.get("/reports", { schema: { tags } }, async (req) =>
     ok(req, await deps.reports.catalogue(requireTenant(req))),
