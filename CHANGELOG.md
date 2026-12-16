@@ -6,6 +6,11 @@ All notable changes to VEYRA Sales. Format: [Keep a Changelog](https://keepachan
 
 ### Added
 
+- Checked API and event contracts (Phase 7a, ADR-0013):
+  - `packages/contracts`: the catalogue of all 31 events VEYRA Sales writes, each with a versioned, closed schema. Every event is checked before it is written; published as JSON Schema (`packages/contracts/events/catalogue.schema.json`) and as `docs/integration-contracts/event-catalogue.md`.
+  - The OpenAPI document now gives every one of the 226 operations a summary, a stable operationId, its security and its error responses, and is committed as `docs/api/openapi.json`. Tests fail when either contract file is stale or invalid.
+  - `docs/integration-contracts/hub-readiness.md`: what a future integration can rely on and what is not built (documents only; the Hub stays deferred).
+
 - Notifications and workflow automation (Phase 6c, ADR-0012):
   - Nine built-in rules: follow-up reminders, deals going quiet, quotations about to expire or lapsed, overdue invoices, inactive customers, leads and deals assigned, deals won or lost, quotation answers, and payments received.
   - Each rule can be turned on or off, can send an email copy, and can change its number of days where it has one (Settings → Automation, owners and administrators). Changes are audited.
@@ -42,6 +47,9 @@ All notable changes to VEYRA Sales. Format: [Keep a Changelog](https://keepachan
 - A local Stripe stand-in for API and browser tests (`apps/api/test/support/stripe-standin.ts`).
 
 ### Changed
+
+- An anonymous call to a route that needs a staff or portal session is now refused with 401 before its body is parsed or validated (it used to get 422 for an invalid body). Checked for every such route by API-OAS-002.
+- The customer portal's quotation decision now writes its event through the checked outbox writer like every other event.
 
 - The Issue invoice dialog leaves the issue date empty (the organization's today) instead of the browser's date, which could be a day ahead of the organization's timezone and was refused as a future date (found by E2E-GLB-003, Phase 5d).
 

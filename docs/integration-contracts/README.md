@@ -14,5 +14,7 @@ Status: v0.1 draft, 14 Dec 2026. Desk has not been inspected yet; these contract
 | authorization-contract.md | Roles, permissions, app entitlements, record scope |
 | api-standards.md | REST conventions, envelopes, errors, pagination, money, time |
 | event-standards.md | Event envelope, naming, versioning, delivery guarantees |
+| event-catalogue.md | Every event VEYRA Sales writes, with its payload (generated, checked by tests) |
 | audit-standards.md | What gets audited and the audit record shape |
 | integration-guidelines.md | Rules for building cross-app integrations |
+| hub-readiness.md | What VEYRA Sales offers a future integration today, and what is not built |

@@ -9,7 +9,8 @@
     "start": "node dist/server.js",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "openapi": "tsx scripts/write-openapi.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",
@@ -19,6 +20,7 @@
     "@fastify/swagger-ui": "^6.1.5",
     "@fontsource/noto-sans": "^5.3.1",
     "@node-rs/argon2": "^2.2.2",
+    "@veyra-sales/contracts": "workspace:*",
     "@veyra-sales/country-packs": "workspace:*",
     "@veyra-sales/money": "workspace:*",
     "fastify": "^5.12.9",
@@ -30,6 +32,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@apidevtools/swagger-parser": "^10.1.1",
     "@types/nodemailer": "^8.0.2",
     "@types/pdfkit": "^0.17.7",
     "@types/pg": "^8.23.1",

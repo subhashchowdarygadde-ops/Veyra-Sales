@@ -1058,23 +1058,21 @@ export class QuotationService {
         client.userAgent,
       ],
     );
-    await tx.query(
-      `INSERT INTO outbox_events (id, organization_id, event_type, subject_type, subject_id, actor_type, correlation_id, payload)
-         VALUES ($1, $2, $3, 'quotation', $4, 'portal_customer', $5, $6)`,
-      [
-        newId(),
-        orgId,
-        `quotation.${decision}`,
-        quotationId,
-        client.requestId,
-        JSON.stringify({
+    await enqueueEvent(
+      tx,
+      { orgId, userId: "", requestId: client.requestId, actorType: "portal_customer" },
+      {
+        type: `quotation.${decision}`,
+        subjectType: "quotation",
+        subjectId: quotationId,
+        data: {
           quotation_id: quotationId,
           number: q.number,
           version: q.version,
           grand_total: q.grand_total,
           channel,
-        }),
-      ],
+        },
+      },
     );
   }
 }
