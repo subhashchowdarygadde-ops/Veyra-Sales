@@ -10,6 +10,7 @@ Last updated: 17 Dec 2026 (organization-managed access control)
 | Deliverable                      | Status                                         | Location                                  |
 | -------------------------------- | ---------------------------------------------- | ----------------------------------------- |
 | Competitor analysis              | Implemented                                    | docs/product/competitor-analysis.md       |
+| Competitive benchmark (Dec 2026) | Implemented (awaiting product-owner review)    | docs/competitive/                         |
 | Blueprint                        | Implemented                                    | docs/BLUEPRINT.md                         |
 | Money, calculation and GST rules | Implemented (statutory items flagged [Verify]) | docs/finance/calculation-rules-and-gst.md |
 | Ecosystem contracts v0.1         | Implemented                                    | docs/integration-contracts/               |
