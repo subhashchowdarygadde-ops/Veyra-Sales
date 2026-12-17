@@ -7,7 +7,7 @@ export { DealService } from "./application/deal-service.js";
 export { ActivityService } from "./application/activity-service.js";
 export { ExportService } from "./application/export-service.js";
 export { TagService } from "./application/tag-service.js";
-export { csvCell, parseCsv, toCsv } from "./application/csv.js";
+export { csvCell, parseCsv, toCsv } from "../../shared/csv.js";
 export { crmRoutes } from "./presentation/routes.js";
 
 // Record-scope, pagination and loading helpers shared with the sales module (quotations, orders).

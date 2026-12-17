@@ -1,9 +1,12 @@
 /**
- * System roles seeded into every new organization. Organizations may add custom roles;
- * system roles can be viewed but not edited or deleted (keeps upgrades predictable).
+ * Role templates. At onboarding every organization gets the roles in SEEDED_ROLE_KEYS. Owner and
+ * Administrator are locked (is_system): they always hold every permission, which guarantees an
+ * organization can never lock itself out. Every other seeded role is an ordinary role the
+ * organization can rename, edit, duplicate or deactivate. ROLE_TEMPLATES is also the library the
+ * Roles & Permissions wizard offers as starting points.
  *
  * Scope applies to permissions marked `scoped` in the permission catalogue
- * (database/migrations/0001_platform.up.sql): own = records owned by the user,
+ * (database/migrations/0001_platform.up.sql): own = records owned by (assigned to) the user,
  * team = records owned by anyone in the user's teams, all = whole organization.
  */
 export type RecordScope = "own" | "team" | "all";
@@ -25,7 +28,7 @@ const crm = (scope: RecordScope, ...actions: string[]) =>
 
 const read = (...keys: string[]) => Object.fromEntries(keys.map((k) => [k, "all" as RecordScope]));
 
-export const SYSTEM_ROLES: RoleTemplate[] = [
+const BASE_TEMPLATES: RoleTemplate[] = [
   {
     key: "owner",
     name: "Organization Owner",
@@ -174,3 +177,181 @@ export const SYSTEM_ROLES: RoleTemplate[] = [
 ];
 
 export const SCOPE_RANK: Record<RecordScope, number> = { own: 1, team: 2, all: 3 };
+
+/** Further starting points for the wizard; not seeded. */
+const LIBRARY_TEMPLATES: RoleTemplate[] = [
+  {
+    key: "sales_admin",
+    name: "Sales Administrator",
+    description: "Runs the sales workspace: all sales records, pipelines, products, users and teams.",
+    grants: {
+      ...read(
+        "org:read",
+        "member:read",
+        "member:invite",
+        "member:manage",
+        "team:read",
+        "team:manage",
+        "role:read",
+        "product:read",
+        "product:write",
+        "report:read",
+        "audit:read",
+      ),
+      ...crm("all", "read", "write"),
+      "lead:convert": "all",
+      "lead:delete": "all",
+      "pipeline:manage": "all",
+      "crm:export": "all",
+      "crm:import": "all",
+      "quotation:read": "all",
+      "quotation:write": "all",
+      "quotation:send": "all",
+      "sales_order:read": "all",
+      "sales_order:write": "all",
+      "invoice:read": "all",
+    },
+  },
+  {
+    key: "regional_sales_manager",
+    name: "Regional Sales Manager",
+    description: "Leads a regional team: sees and reassigns their team's leads, deals and quotations.",
+    grants: {
+      ...read("org:read", "member:read", "team:read", "product:read", "receivable:read", "report:read"),
+      ...crm("team", "read", "write"),
+      "lead:convert": "team",
+      "quotation:read": "team",
+      "quotation:write": "team",
+      "quotation:send": "team",
+      "sales_order:read": "team",
+      "invoice:read": "team",
+    },
+  },
+  {
+    key: "account_executive",
+    name: "Account Executive",
+    description: "Closes their own deals and manages their accounts; can see the team's customers.",
+    grants: {
+      ...read("org:read", "member:read", "team:read", "product:read", "report:read"),
+      ...crm("own", "read", "write"),
+      "company:read": "team",
+      "contact:read": "team",
+      "deal:read": "team",
+      "lead:convert": "own",
+      "quotation:read": "own",
+      "quotation:write": "own",
+      "quotation:send": "own",
+      "sales_order:read": "own",
+      "sales_order:write": "own",
+      "invoice:read": "own",
+      "receivable:read": "all",
+    },
+  },
+  {
+    key: "sales_operations",
+    name: "Sales Operations",
+    description: "Keeps sales data clean: imports, exports, pipelines, products and reports.",
+    grants: {
+      ...read(
+        "org:read",
+        "member:read",
+        "team:read",
+        "role:read",
+        "product:read",
+        "product:write",
+        "tax:manage",
+        "report:read",
+      ),
+      ...crm("all", "read", "write"),
+      "lead:delete": "all",
+      "lead:convert": "all",
+      "pipeline:manage": "all",
+      "crm:export": "all",
+      "crm:import": "all",
+      "quotation:read": "all",
+      "sales_order:read": "all",
+    },
+  },
+  {
+    key: "finance_billing",
+    name: "Finance & Billing",
+    description: "Invoices, payments, credit notes and receivables for the whole organization.",
+    grants: {
+      ...read(
+        "org:read",
+        "member:read",
+        "team:read",
+        "company:read",
+        "contact:read",
+        "deal:read",
+        "product:read",
+        "quotation:read",
+        "sales_order:read",
+        "invoice:read",
+        "invoice:write",
+        "invoice:issue",
+        "invoice:void",
+        "payment:read",
+        "payment:record",
+        "payment:reverse",
+        "credit_note:read",
+        "credit_note:write",
+        "receivable:read",
+        "report:read",
+        "billing_settings:manage",
+      ),
+    },
+  },
+  {
+    key: "read_only",
+    name: "Read-only User",
+    description: "Can look at sales and billing records but cannot change anything.",
+    grants: {
+      ...read(
+        "org:read",
+        "member:read",
+        "team:read",
+        "lead:read",
+        "company:read",
+        "contact:read",
+        "deal:read",
+        "activity:read",
+        "product:read",
+        "quotation:read",
+        "sales_order:read",
+        "invoice:read",
+        "payment:read",
+        "credit_note:read",
+        "receivable:read",
+        "report:read",
+      ),
+    },
+  },
+];
+
+/**
+ * Permissions every template gets on top of its list, mirroring migration 0012's backfill:
+ * the dashboard for everyone, report downloads with reports, and assigning records to others
+ * wherever the template can edit them (same record scope).
+ */
+function withDerived(t: RoleTemplate): RoleTemplate {
+  if (t.grants === "*") return t;
+  const g: Record<string, RecordScope> = { ...t.grants, "dashboard:read": "all" };
+  if (g["report:read"]) g["report:export"] = "all";
+  for (const entity of ["lead", "company", "contact", "deal", "activity", "quotation", "invoice"]) {
+    const write = g[`${entity}:write`];
+    if (write) g[`${entity}:assign`] = write;
+  }
+  return { ...t, grants: g };
+}
+
+/** Roles created for every new organization, in this order. */
+export const SYSTEM_ROLES: RoleTemplate[] = BASE_TEMPLATES.map(withDerived);
+
+/** Keys of the locked full-access roles. */
+export const LOCKED_ROLE_KEYS = new Set(["owner", "admin"]);
+
+/** Every template the wizard offers (seeded ones first), without the locked roles. */
+export const ROLE_TEMPLATES: RoleTemplate[] = [...BASE_TEMPLATES, ...LIBRARY_TEMPLATES]
+  .filter((t) => !LOCKED_ROLE_KEYS.has(t.key))
+  .map(withDerived);

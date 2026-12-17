@@ -56,6 +56,7 @@ export class DashboardService {
   async get(ctx: RequestContext, q: DashboardQuery) {
     return withTenant(this.db, ctx.orgId, async (tx) => {
       const g = await loadGrants(tx, ctx.memberId);
+      g.require("dashboard:read");
       const now = this.clock.now();
       const today = await orgToday(tx, now);
       const to = q.to ?? today;

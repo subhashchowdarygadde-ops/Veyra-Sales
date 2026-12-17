@@ -33,7 +33,7 @@ import {
 import { insertCompany, loadCompany, type CompanyInput } from "./company-service.js";
 import { findContactByEmail, insertContact, loadContact } from "./contact-service.js";
 import { insertDeal, loadDeal, type DealInput } from "./deal-service.js";
-import { parseCsv } from "./csv.js";
+import { parseCsv } from "../../../shared/csv.js";
 
 export const LEAD_STATUSES = ["new", "contacted", "qualified", "unqualified", "converted", "lost"] as const;
 export type LeadStatus = (typeof LEAD_STATUSES)[number];

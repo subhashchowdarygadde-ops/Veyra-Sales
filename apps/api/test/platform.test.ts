@@ -174,7 +174,7 @@ describe("organizations and roles (ORG)", () => {
     });
   });
 
-  it("ORG-004 custom roles can be created; system roles cannot be edited", async () => {
+  it("ORG-004 custom roles can be created; Owner and Administrator cannot be edited", async () => {
     const o = await ownerWithOrg(env.app, "acme-org4");
     const created = await o.client.post("/roles", {
       key: "collections",
@@ -182,15 +182,20 @@ describe("organizations and roles (ORG)", () => {
       grants: [{ permission: "invoice:read", scope: "all" }, { permission: "payment:record" }],
     });
     expect(created.statusCode).toBe(201);
+    // Recording payments needs seeing them: the required permission is added automatically.
     expect(body(created).data.grants).toEqual([
       { permission: "invoice:read", scope: "all" },
+      { permission: "payment:read", scope: null },
       { permission: "payment:record", scope: null },
     ]);
     expect(
       (await o.client.post("/roles", { key: "bad", name: "Bad", grants: [{ permission: "invoice:fly" }] }))
         .statusCode,
     ).toBe(422);
-    expect((await o.client.patch(`/roles/${o.roles.viewer}`, { name: "Hacked" })).statusCode).toBe(403);
+    expect((await o.client.patch(`/roles/${o.roles.admin}`, { name: "Hacked" })).statusCode).toBe(403);
+    expect((await o.client.patch(`/roles/${o.roles.owner}`, { grants: [] })).statusCode).toBe(403);
+    // Seeded roles other than Owner and Administrator are the organization's to change.
+    expect((await o.client.patch(`/roles/${o.roles.viewer}`, { name: "Read-only" })).statusCode).toBe(200);
     expect((await o.client.delete(`/roles/${body(created).data.id}`)).statusCode).toBe(204);
   });
 

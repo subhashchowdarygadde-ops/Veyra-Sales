@@ -290,12 +290,18 @@ export async function buildApp({
         identity,
         cookies,
         webPublicUrl: config.WEB_PUBLIC_URL,
+        authRateLimit: config.AUTH_RATE_LIMIT_PER_MINUTE,
         organizations: new OrganizationService(db, [
           seedDefaultPipeline,
           seedSalesDefaults,
           seedBillingDefaults,
         ]),
-        members: new MemberService(db, clock, identity, config.INVITATION_TTL_HOURS),
+        members: new MemberService(db, clock, identity, {
+          ttlHours: config.INVITATION_TTL_HOURS,
+          webPublicUrl: config.WEB_PUBLIC_URL,
+          // Emails are not delivered in development (EMAIL_TRANSPORT=none): show the link instead.
+          exposeLinks: config.EMAIL_TRANSPORT === "none" && config.NODE_ENV !== "production",
+        }),
         roles: new RoleService(db),
         teams: new TeamService(db),
         taxRegistrations: new TaxRegistrationService(db),

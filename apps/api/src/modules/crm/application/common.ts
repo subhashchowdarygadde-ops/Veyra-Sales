@@ -46,8 +46,9 @@ export async function assertWritable(
 }
 
 /**
- * A new or changed owner must be an active member and inside the caller's write scope
- * (a sales rep cannot hand a lead to someone outside their reach).
+ * A new or changed owner must be an active member. Assigning to yourself needs the write
+ * permission; assigning to someone else needs the entity's assign permission, whose record scope
+ * says who that may be (team: someone in the caller's teams, all: anyone).
  */
 export async function assertAssignableOwner(
   tx: Tx,
@@ -63,7 +64,15 @@ export async function assertAssignableOwner(
     throw validation("Owner is not an active member", [
       { field: "owner_member_id", code: "invalid_owner", message: "Choose an active member" },
     ]);
-  const owners = await ownersFor(tx, grants, memberId, permission);
+  if (ownerMemberId === memberId) {
+    // Taking a record yourself only needs the write permission (whose scope always covers you).
+    grants.require(permission);
+    return;
+  }
+  // Handing a record to someone else needs "<entity>:assign"; its scope decides who they may be.
+  const assign = `${permission.split(":")[0]}:assign`;
+  if (!grants.has(assign)) throw forbidden("You are not allowed to assign records to other people");
+  const owners = await ownersFor(tx, grants, memberId, assign);
   if (!canSee(owners, ownerMemberId))
     throw forbidden("You can only assign records to members within your access scope");
 }

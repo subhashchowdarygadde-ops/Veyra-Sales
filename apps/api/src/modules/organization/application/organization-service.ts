@@ -6,7 +6,7 @@ import { isSupportedCurrency, type TaxRegimeId } from "@veyra-sales/money";
 import { AppError, conflict, notFound, validation } from "../../../shared/errors.js";
 import { newId } from "../../../shared/ids.js";
 import { enqueueEvent } from "../../../shared/outbox.js";
-import { SYSTEM_ROLES } from "../domain/default-roles.js";
+import { LOCKED_ROLE_KEYS, SYSTEM_ROLES } from "../domain/default-roles.js";
 import { loadGrants } from "./authorization.js";
 
 export interface OrganizationProfile {
@@ -273,8 +273,9 @@ async function seedSystemRoles(tx: Tx, orgId: string, userId: string): Promise<M
     const roleId = newId();
     ids.set(role.key, roleId);
     await tx.query(
-      "INSERT INTO roles (id, organization_id, key, name, description, is_system, created_by) VALUES ($1, $2, $3, $4, $5, true, $6)",
-      [roleId, orgId, role.key, role.name, role.description, userId],
+      `INSERT INTO roles (id, organization_id, key, name, description, is_system, template_key, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $3, $7)`,
+      [roleId, orgId, role.key, role.name, role.description, LOCKED_ROLE_KEYS.has(role.key), userId],
     );
     const grants =
       role.grants === "*" ? Object.fromEntries(catalogue.map((p) => [p.key, "all"])) : role.grants;

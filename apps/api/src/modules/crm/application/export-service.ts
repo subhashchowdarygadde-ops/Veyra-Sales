@@ -4,7 +4,7 @@ import { withTenant, type Db } from "../../../shared/db.js";
 import { validation } from "../../../shared/errors.js";
 import { loadGrants } from "../../organization/index.js";
 import { ownerFilter, ownersFor } from "./common.js";
-import { toCsv } from "./csv.js";
+import { toCsv } from "../../../shared/csv.js";
 
 export type ExportEntity = "leads" | "companies" | "contacts" | "deals";
 

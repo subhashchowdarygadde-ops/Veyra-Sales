@@ -137,9 +137,10 @@ export class LocalAuthProvider implements AuthProvider {
       ]);
       return { ok: false, lockedNow: lock ? { userId: user.id, email: user.email, name: user.name } : null };
     }
-    if (user.failed_login_count > 0 || user.locked_until) {
-      await tx.query("UPDATE users SET failed_login_count = 0, locked_until = NULL WHERE id = $1", [user.id]);
-    }
+    await tx.query(
+      "UPDATE users SET failed_login_count = 0, locked_until = NULL, last_login_at = $2 WHERE id = $1",
+      [user.id, now],
+    );
     // Default the session to the user's first active organization, if any.
     const { rows: orgs } = await tx.query<{ organization_id: string; member_id: string }>(
       "SELECT organization_id, member_id FROM app_user_memberships($1) WHERE member_status = 'active' AND org_status = 'active' LIMIT 1",
