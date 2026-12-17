@@ -6,6 +6,16 @@ All notable changes to VEYRA Sales. Format: [Keep a Changelog](https://keepachan
 
 ### Added
 
+- Organization-managed access control (ADR-0015, `docs/security/ACCESS_CONTROL.md`):
+  - Settings → Roles & Permissions: create, edit, duplicate, deactivate, reactivate and delete roles with a five-step guided editor (name, modules, actions, record access, review). Permissions are shown as plain module actions with explanations; codes are never shown. Starts from 11 templates; Owner and Administrator stay locked, every other role is editable in place.
+  - Record access per module: only their records, their team's records or all records. Assigning records to others is its own action.
+  - Settings → Users & Access: active users with search, filters, paging, last sign-in, role change, deactivate and reactivate; pending invitations with status, expiry, resend and revoke.
+  - Bulk invitations by typing, pasting a list or uploading a CSV, with a role per person and validation before sending (invalid, duplicate, existing member, already invited, shared mailboxes). One email and one single-use link per person; HTML invitation email with the inviter as reply-to.
+  - New invitation page: account created once with a password, or an existing account joins; clear messages for expired, revoked, used and wrong-account links.
+  - No escalation: people who manage users can only grant access they have. Changes apply on the next request and are audited.
+  - Migration `0012_access_control`; new permissions `dashboard:read`, `report:export` and `<record>:assign`, backfilled so nobody loses access.
+  - Permission errors now name the missing action in words.
+
 - Performance, backup and production readiness (Phase 7c):
   - Load test of 20 screens with a year of data for a busy organization (`docs/performance/PERFORMANCE_REPORT.md`); seeding and load scripts in `apps/api/test/perf`.
   - Migration `0011_performance`: email and phone duplicate checks use indexes under row-level security (lead import of 1,000 rows: 18 s to 0.4 s); every paged list reads from an index in its order (owner's leads list: 23 ms to 2 ms). Emails on leads and contacts must be stored in lower case.

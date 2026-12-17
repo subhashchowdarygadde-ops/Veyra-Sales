@@ -12,7 +12,7 @@
 | Safe retries for money | `Idempotency-Key` on payment and other money-moving requests. | `apps/api/src/shared/idempotency.ts` |
 | Business events | 31 event types with versioned, closed JSON Schemas, written in the same transaction as the change and checked before writing. | `event-catalogue.md`, `packages/contracts` |
 | Current principal and permissions | `GET /api/v1/me`, `GET /api/v1/me/permissions`. | API documentation |
-| Roles and permissions | `GET /api/v1/permissions`, `GET/POST/PATCH/DELETE /api/v1/roles`, member role assignment through `PATCH /api/v1/members/{id}`. | API documentation |
+| Roles and permissions | `GET /api/v1/permissions`, `GET /api/v1/access/catalogue` (plain-language modules and actions), `GET/POST/PATCH/DELETE /api/v1/roles`, `POST /api/v1/roles/{id}/duplicate|deactivate|reactivate`, member role assignment through `PATCH /api/v1/members/{id}`, invitations through `POST /api/v1/invitations/bulk`. Identity is global and membership per organization, so one person can hold different roles in several organizations. | API documentation, `docs/security/ACCESS_CONTROL.md` |
 | Notifications feed | `GET /api/v1/notifications` and `/unread-count` for the signed-in member. | ADR-0012 |
 | Audit trail | Every change is audited with actor, request id, IP and user agent. | `audit-standards.md` |
 | Replaceable sign-in | Staff authentication sits behind the `AuthProvider` interface (`apps/api/src/modules/identity/application/auth-provider.ts`); `buildApp` accepts another implementation. The customer portal is a separate realm with its own sessions. | `authentication-contract.md` |

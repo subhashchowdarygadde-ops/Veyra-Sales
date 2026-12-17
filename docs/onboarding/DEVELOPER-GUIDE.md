@@ -82,6 +82,8 @@ Composite foreign keys (`(organization_id, id)`) prevent a row from referencing 
 
 Permissions are `resource:action` strings in the `permissions` table. Roles (7 system roles seeded per org, plus custom roles) grant permissions, scoped permissions carry `own | team | all`. In a service: `const scope = (await loadGrants(tx, ctx.memberId)).require("deal:read")`, then `visibleOwnerIds(tx, memberId, scope)` to filter records. Never rely on the frontend for access control.
 
+Organizations own their roles (only Owner and Administrator are locked) and edit them in Settings → Roles & Permissions. People never see permission codes: every code must appear in exactly one action of `apps/api/src/modules/organization/domain/permission-catalogue.ts` (ACC-CAT-001 fails otherwise). **Adding a permission:** add it in a migration (with a backfill for the roles that should keep working), add it to the catalogue with a plain label, a description and `sensitive` where it matters, and add it to the templates in `default-roles.ts` that should have it. Assigning a record to someone else goes through `assertAssignableOwner` (needs `<entity>:assign`). Grants are loaded per request, so role changes apply at once. Full description: `docs/security/ACCESS_CONTROL.md`.
+
 ## Adding things
 
 **A module:** create `src/modules/<name>/{domain,application,infrastructure,presentation}` and `index.ts`; register its routes in `src/app.ts` under `/api/v1`; add a `README.md` describing its tables, endpoints, events and dependencies.

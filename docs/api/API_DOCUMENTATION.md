@@ -21,7 +21,7 @@
 | `GET /me` | signed in | User, active organization, organizations list |
 | `POST /organizations` | signed in | Onboarding; caller becomes Owner; session switches to it |
 | `POST /session/organization` | signed in | Switch active org; 404 if not an active member |
-| `GET /organization` | `org:read` | Profile |
+| `GET /organization` | any active member | Profile (editing needs `org:manage`) |
 | `PATCH /organization` | `org:manage` | `legal_name, display_name, country, timezone, default_currency, fy_start_month` |
 | `GET /me/permissions` | member | `{ "deal:read": "own", "invoice:void": null, ... }` |
 | `GET /tax-registrations` | `org:read` | Replaces `/gst-registrations` (Global foundation) |
@@ -29,13 +29,13 @@
 | `POST /tax-registrations/{id}/make-default` | `org:manage` | |
 | `GET /members` | `member:read` | With roles |
 | `PATCH /members/{id}` | `member:manage` | `status`, `role_ids`; owner changes need an owner; last active owner protected |
-| `GET /invitations` | `member:read` | Open invitations |
-| `POST /invitations` | `member:invite` | Returns `accept_url` (email delivery comes with the notifications module) |
+| `GET /invitations` | `member:read` | See access control section |
+| `POST /invitations` | `member:invite` | One invitation, emailed. See access control section |
 | `DELETE /invitations/{id}` | `member:invite` | Revoke |
 | `POST /invitations/accept` | public or signed in | `{ token, name?, password? }`; signed-in users must match the invited email |
 | `GET /permissions` | `role:read` | Catalogue |
 | `GET /roles` | `role:read` | Roles with grants |
-| `POST /roles`, `PATCH /roles/{id}`, `DELETE /roles/{id}` | `role:manage` | Custom roles only; system roles are read-only |
+| `POST /roles`, `PATCH /roles/{id}`, `DELETE /roles/{id}` | `role:manage` | Owner and Administrator are read-only; see access control section |
 | `GET /teams`, `POST /teams` | `team:read` / `team:manage` | |
 | `PUT /teams/{id}/members` | `team:manage` | Replace membership |
 | `GET /audit-logs` | `audit:read` | `entity_type`, `entity_id`, `limit`, `cursor` |
@@ -267,3 +267,30 @@ Every block is limited to the caller's record scope. The owner, team and pipelin
 | `POST /automation/run` | `org:manage` | Runs the rules now for this organization: `{events, notifications, emails, errors}` |
 
 New outbox events: `lead.assigned` and `deal.assigned` (`{from, to}` member ids) when a lead's or deal's owner changes.
+
+## Endpoints (organization-managed access control, ADR-0015)
+
+Overview and rules: [`docs/security/ACCESS_CONTROL.md`](../security/ACCESS_CONTROL.md). Refusals answer 403 `forbidden` with a message naming the missing action in words and `details.code = missing_permission`.
+
+| Method & path | Permission | Notes |
+|---|---|---|
+| `GET /access/catalogue` | `role:read` | Modules with plain-language actions (label, description, permissions, requires, sensitive, scoped), record access choices and role templates |
+| `GET /roles` | `role:read` | Each role with `status`, `template_key`, `is_system`, `member_count`, `open_invitation_count` and grants |
+| `GET /roles/{id}` | `role:read` | One role |
+| `POST /roles` | `role:manage` | `{ name, description?, template_key?, key?, grants: [{ permission, scope? }] }`. Key is derived from the name when omitted; required permissions are added; 409 on a duplicate name (case ignored); 403 when granting more than the caller holds |
+| `PATCH /roles/{id}` | `role:manage` | Name, description and grants, edited in place; holders get the new access on their next request; audit lists added, removed and scope-changed permissions |
+| `POST /roles/{id}/duplicate` | `role:manage` | `{ name?, description? }` → a new active copy ("Copy of …" by default) |
+| `POST /roles/{id}/deactivate`, `/reactivate` | `role:manage` | 409 while members hold the role; Owner and Administrator refused |
+| `DELETE /roles/{id}` | `role:manage` | 409 while in use or when invitations used the role (deactivate it instead) |
+| `GET /members/directory` | `member:read` | `search, status (active/inactive/all), role_id, page, limit` → members with role, status, date added and last sign-in, plus `counts` and `total` |
+| `PATCH /members/{id}` | `member:manage` | `{ status?, role_ids? }`. Escalation guard; no change to your own role unless Owner; last active Owner protected |
+| `GET /invitations` | `member:read` | `status (open/pending/expired/accepted/revoked/all), search` → email, name, role, inviter, sent, expiry, send count, status, accepted by |
+| `POST /invitations/preview` | `member:invite` | Exactly one of `{ text }` (pasted list), `{ csv }` or `{ entries: [{ email, name?, role_id? }] }`, plus `default_role_id?` → each row with `status`, a plain `message`, `warnings` (such as `shared_mailbox`) and `role_issue`. Sends nothing |
+| `POST /invitations/bulk` | `member:invite` | `{ invitations: [{ email, name?, role_id }], personal_message?, resend_existing? }` (max 500) → `{ batch_id, sent, skipped, results: [{ email, status: sent|resent|skipped, reason? }] }`; one email and link per person; duplicates, members and open invitations (unless `resend_existing`) are skipped |
+| `POST /invitations` | `member:invite` | One invitation (same rules) |
+| `POST /invitations/{id}/resend` | `member:invite` | New link and expiry, old link stops working; 409 within 60 seconds of the last send |
+| `DELETE /invitations/{id}` | `member:invite` | Revoke (kept in the list as revoked) |
+| `POST /invitations/inspect` | public, rate-limited | `{ token }` → organization, role, inviter, email, status, whether an account exists. Unknown tokens answer `invalid` |
+| `POST /invitations/accept` | public or signed in, rate-limited | `{ token, name?, password? }`. Creates the account once (name and password required for a new account) or joins with the existing one; single use. Used, expired, revoked or unknown links answer 404; a signed-in user with another email gets 403; a deactivated role gets 409 |
+
+`accept_url` and `token` are only included in invitation responses when `EMAIL_TRANSPORT=none` outside production.
