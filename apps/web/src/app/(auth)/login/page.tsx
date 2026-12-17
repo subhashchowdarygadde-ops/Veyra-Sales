@@ -15,7 +15,11 @@ export default function LoginPage() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     const ok = await run(() => apiPost("/auth/login", { email, password }));
-    if (ok !== undefined) window.location.assign("/dashboard");
+    if (ok !== undefined) {
+      // Back to where sign-in was asked for (only paths on this site, e.g. an invitation).
+      const next = new URLSearchParams(window.location.search).get("next");
+      window.location.assign(next && /^\/(?![/\\])/.test(next) ? next : "/dashboard");
+    }
   }
 
   return (

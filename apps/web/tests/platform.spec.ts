@@ -44,13 +44,15 @@ test("E2E-001 owner onboards, adds a GSTIN, invites a rep; the rep sees a restri
   await expect(page.getByText("Default")).toBeVisible();
 
   // Invite a sales rep
-  await page.getByRole("link", { name: "Users" }).click();
-  await page.getByRole("button", { name: "Invite user" }).click();
-  const invite = page.getByRole("dialog", { name: "Invite a user" });
-  await invite.getByLabel("Email").fill(`ravi.${stamp}@example.test`);
-  await invite.getByLabel("Role").selectOption({ label: "Sales Representative" });
-  await invite.getByRole("button", { name: "Create invitation" }).click();
-  const link = await invite.getByLabel("Invitation link").inputValue();
+  await page.getByRole("link", { name: "Users & Access" }).click();
+  await page.getByRole("button", { name: "Invite users" }).click();
+  const invite = page.getByRole("dialog", { name: "Invite users" });
+  await invite.getByLabel("Default role").selectOption({ label: "Sales Representative" });
+  await invite.getByLabel("Email 1").fill(`ravi.${stamp}@example.test`);
+  await invite.getByRole("button", { name: "Review" }).click();
+  await invite.getByRole("button", { name: "Send 1 invitation" }).click();
+  // Email delivery is off in this environment, so the dialog shows the link instead.
+  const link = await invite.getByLabel(`Invitation link for ravi.${stamp}@example.test`).inputValue();
   expect(link).toContain("/invite/");
   await invite.getByRole("button", { name: "Done" }).click();
 
@@ -59,18 +61,21 @@ test("E2E-001 owner onboards, adds a GSTIN, invites a rep; the rep sees a restri
   const rep = await repContext.newPage();
   await rep.goto(new URL(link).pathname);
   await rep.getByLabel("Full name").fill("Ravi Kumar");
-  await rep.getByLabel("Password").fill(PASSWORD);
-  await rep.getByRole("button", { name: "Accept invitation" }).click();
+  await rep.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await rep.getByLabel("Confirm password").fill(PASSWORD);
+  await rep.getByRole("button", { name: "Create account and join" }).click();
   await expect(rep.getByRole("heading", { name: /Good to see you, Ravi/ })).toBeVisible();
   // Navigation adapts to permissions: a rep sees Users but not Audit log or Roles.
   const nav = rep.getByRole("complementary", { name: "Main navigation" });
-  await expect(nav.getByRole("link", { name: "Users" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Users & Access" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Audit log" })).toHaveCount(0);
-  await expect(nav.getByRole("link", { name: "Roles & permissions" })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Roles & Permissions" })).toHaveCount(0);
   // And the API refuses even if the rep goes to the page directly.
   await rep.goto("/settings/audit");
   // (Next.js renders its own empty route-announcer alert, so match ours by text.)
-  await expect(rep.getByRole("alert").filter({ hasText: "Missing permission audit:read" })).toBeVisible();
+  await expect(
+    rep.getByRole("alert").filter({ hasText: "Your role doesn't allow this (Settings: View the audit log)" }),
+  ).toBeVisible();
   await repContext.close();
 
   // Owner sees the history in the audit log

@@ -188,3 +188,12 @@ All three tables have forced RLS.
 - `leads_phone_idx` on `(organization_id, phone)` for the phone duplicate check.
 - `<table>_list_idx` on `(organization_id, created_at DESC, id DESC)` for every paged list: leads, contacts, companies, deals, activities, quotations, sales orders, products, invoices, payments, credit notes, subscriptions.
 - Rule for new queries on tenant tables: compare with leakproof operators (text, uuid, integer, date, timestamp "=" and ranges are; `citext` and `ILIKE` are not), and check the plan as the app role with `app.org_id` set, not as a superuser.
+
+## 0012_access_control (ADR-0015, docs/security/ACCESS_CONTROL.md)
+
+- `users.last_login_at`: set on sign-up, sign-in and invitation acceptance.
+- `roles.status` (`active` | `inactive`, default active) and `roles.template_key`. Seeded roles other than `owner` and `admin` become `is_system = false` (editable). Check `roles_system_active` keeps locked roles active. Unique index `roles_name_unique` on `(organization_id, lower(name))`; existing duplicate names get a suffix first.
+- Permissions added: `dashboard:read`, `report:export`, and scoped `lead:assign`, `company:assign`, `contact:assign`, `deal:assign`, `activity:assign`, `quotation:assign`, `invoice:assign`. Backfill: every role gets `dashboard:read`; roles with `report:read` get `report:export`; roles with a record type's write permission get its assign permission with the same scope; `owner` and `admin` get every permission (scope `all`).
+- `invitations`: `name`, `batch_id`, `send_count` (default 1), `last_sent_at` (NOT NULL, backfilled from `created_at`), `revoked_by`, `accepted_member_id` (composite FK to `organization_members`), `personal_message`; index `invitations_list_idx` on `(organization_id, created_at DESC, id DESC)`. The app role still has no DELETE.
+- `email_messages.body_html`; `app_claim_email_messages()` recreated to return it (same grants).
+- Reversible: the down migration drops all of the above and restores the earlier function.

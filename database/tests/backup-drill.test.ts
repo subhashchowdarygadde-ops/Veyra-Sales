@@ -37,7 +37,7 @@ describe("backup and restore (DB-BKP)", () => {
     expect(report.ok).toBe(true);
     expect(report.tables).toBeGreaterThan(50);
     expect(report.rows).toBeGreaterThan(10);
-    expect(report.migrations.at(-1)).toBe("0011_performance");
+    expect(report.migrations.at(-1)).toBe("0012_access_control");
     expect(report.rlsForced).toBeGreaterThan(50);
     expect(report.auditAppendOnly).toBe(true);
     expect(report.tenantIsolation).toBe("checked");

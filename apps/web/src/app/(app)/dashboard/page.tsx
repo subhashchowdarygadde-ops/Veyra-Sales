@@ -4,7 +4,7 @@ import Link from "next/link";
 import { CheckCircle2, Circle } from "lucide-react";
 import { useSession } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
-import { Loading, PageHeader, Panel, Section } from "@/components/ui";
+import { Alert, Loading, PageHeader, Panel, Section } from "@/components/ui";
 import { ActivityRow } from "@/components/crm/activity-panel";
 import { crmStyles as cs } from "@/components/crm/common";
 import type { Activity } from "@/lib/crm";
@@ -72,7 +72,14 @@ export default function DashboardPage() {
         </Section>
       ) : null}
       <MyFollowUps />
-      <Overview />
+      {can("dashboard:read") ? (
+        <Overview />
+      ) : (
+        <Alert tone="info">
+          Your role doesn’t include the dashboard figures. Use the menu to open the parts of VEYRA Sales you
+          work in, or ask an administrator if you need more access.
+        </Alert>
+      )}
     </>
   );
 }

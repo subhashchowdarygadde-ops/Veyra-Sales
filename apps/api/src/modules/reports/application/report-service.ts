@@ -840,6 +840,9 @@ export class ReportService {
 
   /** The report as CSV (rows, then totals). Exports are audited because they take data out of the app. */
   async exportCsv(ctx: RequestContext, key: string, q: ReportQuery) {
+    await withTenant(this.db, ctx.orgId, async (tx) =>
+      (await loadGrants(tx, ctx.memberId)).require("report:export"),
+    );
     const r = await this.run(ctx, key, q);
     await withTenant(this.db, ctx.orgId, (tx) =>
       writeAudit(tx, ctx, {

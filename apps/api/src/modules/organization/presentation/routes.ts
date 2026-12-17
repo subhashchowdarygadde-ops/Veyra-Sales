@@ -30,6 +30,8 @@ export interface OrganizationRouteDeps {
   identity: IdentityService;
   cookies: SessionCookieOptions;
   webPublicUrl: string;
+  /** Per-IP requests a minute for invitation accept (AUTH_RATE_LIMIT_PER_MINUTE). */
+  authRateLimit: number;
 }
 
 const Id = z.string().uuid();
@@ -196,6 +198,24 @@ export const organizationRoutes: FastifyPluginAsync<OrganizationRouteDeps> = asy
   r.get("/members", { schema: { tags: ["members"] } }, async (req) =>
     ok(req, await deps.members.list(requireTenant(req))),
   );
+  r.get(
+    "/members/directory",
+    {
+      schema: {
+        tags: ["members"],
+        querystring: z
+          .object({
+            search: z.string().trim().max(200).optional(),
+            status: z.enum(["active", "disabled"]).optional(),
+            role_id: Id.optional(),
+            page: z.coerce.number().int().min(1).max(10_000).default(1),
+            limit: z.coerce.number().int().min(1).max(100).default(25),
+          })
+          .strict(),
+      },
+    },
+    async (req) => ok(req, await deps.members.directory(requireTenant(req), req.query)),
+  );
   r.patch(
     "/members/:id",
     {
@@ -213,22 +233,95 @@ export const organizationRoutes: FastifyPluginAsync<OrganizationRouteDeps> = asy
     async (req) => ok(req, await deps.members.update(requireTenant(req), req.params.id, req.body)),
   );
 
-  r.get("/invitations", { schema: { tags: ["members"] } }, async (req) =>
-    ok(req, await deps.members.listInvitations(requireTenant(req))),
+  const InviteeName = z.string().trim().min(1).max(200).nullish();
+  const PersonalMessage = z.string().trim().max(1000).nullish();
+  r.get(
+    "/invitations",
+    {
+      schema: {
+        tags: ["members"],
+        querystring: z
+          .object({
+            status: z.enum(["open", "all", "pending", "expired", "accepted", "revoked"]).optional(),
+            search: z.string().trim().max(200).optional(),
+          })
+          .strict(),
+      },
+    },
+    async (req) => ok(req, await deps.members.listInvitations(requireTenant(req), req.query)),
   );
   r.post(
     "/invitations",
     {
       schema: {
         tags: ["members"],
-        body: z.object({ email: z.string().trim().toLowerCase().email(), role_id: Id }).strict(),
+        body: z
+          .object({ email: z.string().trim().toLowerCase().email(), role_id: Id, name: InviteeName })
+          .strict(),
       },
     },
     async (req, reply) => {
       const { token, ...invitation } = await deps.members.invite(requireTenant(req), req.body);
       reply.code(201);
-      return ok(req, { ...invitation, accept_url: `${deps.webPublicUrl}/invite/${token}` });
+      return ok(req, {
+        ...invitation,
+        ...(token ? { accept_url: `${deps.webPublicUrl}/invite/${token}` } : {}),
+      });
     },
+  );
+  r.post(
+    "/invitations/preview",
+    {
+      schema: {
+        tags: ["members"],
+        body: z
+          .object({
+            text: z.string().max(200_000).optional(),
+            csv: z.string().max(1_000_000).optional(),
+            entries: z
+              .array(
+                z.object({ email: z.string().max(320), name: InviteeName, role_id: Id.nullish() }).strict(),
+              )
+              .max(1000)
+              .optional(),
+            default_role_id: Id.nullish(),
+          })
+          .strict()
+          .refine((b) => [b.text, b.csv, b.entries].filter((x) => x !== undefined).length === 1, {
+            message: "Send exactly one of text, csv or entries",
+          }),
+      },
+    },
+    async (req) => ok(req, await deps.members.previewInvitations(requireTenant(req), req.body)),
+  );
+  r.post(
+    "/invitations/bulk",
+    {
+      schema: {
+        tags: ["members"],
+        body: z
+          .object({
+            invitations: z
+              .array(z.object({ email: z.string().max(320), role_id: Id, name: InviteeName }).strict())
+              .min(1)
+              .max(500),
+            personal_message: PersonalMessage,
+            resend_existing: z.boolean().default(false),
+          })
+          .strict(),
+      },
+    },
+    async (req, reply) => {
+      const result = await deps.members.inviteMany(requireTenant(req), req.body);
+      reply.code(201);
+      return ok(req, {
+        ...result,
+        results: result.results.map(({ token: _token, ...r }) => r),
+      });
+    },
+  );
+  r.post("/invitations/:id/resend", { schema: { tags: ["members"], params: IdParams } }, async (req) =>
+    ok(req, await deps.members.resend(requireTenant(req), req.params.id)),
   );
   r.delete("/invitations/:id", { schema: { tags: ["members"], params: IdParams } }, async (req, reply) => {
     await deps.members.revokeInvitation(requireTenant(req), req.params.id);
@@ -236,15 +329,24 @@ export const organizationRoutes: FastifyPluginAsync<OrganizationRouteDeps> = asy
   });
 
   r.post(
+    "/invitations/inspect",
+    {
+      config: { rateLimit: { max: deps.authRateLimit * 3, timeWindow: "1 minute" } },
+      schema: { tags: ["members"], body: z.object({ token: z.string().min(20).max(200) }).strict() },
+    },
+    async (req) => ok(req, await deps.members.inspect(req.body.token)),
+  );
+
+  r.post(
     "/invitations/accept",
     {
-      config: { rateLimit: { max: 10, timeWindow: "1 minute" } },
+      config: { rateLimit: { max: deps.authRateLimit, timeWindow: "1 minute" } },
       schema: {
         tags: ["members"],
         body: z.object({
           token: z.string().min(20).max(200),
           name: z.string().trim().min(1).max(200).optional(),
-          password: z.string().min(12).max(128).optional(),
+          password: z.string().min(12, "Use at least 12 characters").max(128).optional(),
         }),
       },
     },
@@ -271,11 +373,22 @@ export const organizationRoutes: FastifyPluginAsync<OrganizationRouteDeps> = asy
   r.get("/permissions", { schema: { tags: ["roles"] } }, async (req) =>
     ok(req, await deps.roles.permissionCatalogue(requireTenant(req))),
   );
+  r.get("/access/catalogue", { schema: { tags: ["roles"] } }, async (req) =>
+    ok(req, await deps.roles.catalogue(requireTenant(req))),
+  );
   r.get("/roles", { schema: { tags: ["roles"] } }, async (req) =>
     ok(req, await deps.roles.list(requireTenant(req))),
   );
+  r.get("/roles/:id", { schema: { tags: ["roles"], params: IdParams } }, async (req) =>
+    ok(req, await deps.roles.get(requireTenant(req), req.params.id)),
+  );
 
-  const Grant = z.object({ permission: z.string().regex(/^[a-z_]+:[a-z_]+$/), scope: Scope.optional() });
+  const Grant = z.object({
+    permission: z.string().regex(/^[a-z_]+:[a-z_]+$/),
+    scope: Scope.nullish(),
+  });
+  const RoleName = z.string().trim().min(1).max(100);
+  const RoleDescription = z.string().trim().max(500);
   r.post(
     "/roles",
     {
@@ -283,16 +396,24 @@ export const organizationRoutes: FastifyPluginAsync<OrganizationRouteDeps> = asy
         tags: ["roles"],
         body: z
           .object({
-            key: z.string().regex(/^[a-z0-9_]{2,48}$/),
-            name: z.string().trim().min(1).max(100),
-            description: z.string().trim().max(500).default(""),
+            key: z
+              .string()
+              .regex(/^[a-z0-9_]{2,48}$/)
+              .optional(),
+            name: RoleName,
+            description: RoleDescription.default(""),
             grants: z.array(Grant).max(200),
+            template_key: z
+              .string()
+              .regex(/^[a-z0-9_]{2,48}$/)
+              .nullish(),
           })
           .strict(),
       },
     },
     async (req, reply) => {
-      if (["owner", "admin"].includes(req.body.key)) throw forbidden("This role key is reserved");
+      if (req.body.key && ["owner", "admin"].includes(req.body.key))
+        throw forbidden("This role key is reserved");
       reply.code(201);
       return ok(req, await deps.roles.create(requireTenant(req), req.body));
     },
@@ -304,16 +425,32 @@ export const organizationRoutes: FastifyPluginAsync<OrganizationRouteDeps> = asy
         tags: ["roles"],
         params: IdParams,
         body: z
-          .object({
-            name: z.string().trim().min(1).max(100),
-            description: z.string().trim().max(500),
-            grants: z.array(Grant).max(200),
-          })
+          .object({ name: RoleName, description: RoleDescription, grants: z.array(Grant).max(200) })
           .partial()
           .strict(),
       },
     },
     async (req) => ok(req, await deps.roles.update(requireTenant(req), req.params.id, req.body)),
+  );
+  r.post(
+    "/roles/:id/duplicate",
+    {
+      schema: {
+        tags: ["roles"],
+        params: IdParams,
+        body: z.object({ name: RoleName.optional(), description: RoleDescription.optional() }).strict(),
+      },
+    },
+    async (req, reply) => {
+      reply.code(201);
+      return ok(req, await deps.roles.duplicate(requireTenant(req), req.params.id, req.body));
+    },
+  );
+  r.post("/roles/:id/deactivate", { schema: { tags: ["roles"], params: IdParams } }, async (req) =>
+    ok(req, await deps.roles.setStatus(requireTenant(req), req.params.id, "inactive")),
+  );
+  r.post("/roles/:id/reactivate", { schema: { tags: ["roles"], params: IdParams } }, async (req) =>
+    ok(req, await deps.roles.setStatus(requireTenant(req), req.params.id, "active")),
   );
   r.delete("/roles/:id", { schema: { tags: ["roles"], params: IdParams } }, async (req, reply) => {
     await deps.roles.remove(requireTenant(req), req.params.id);

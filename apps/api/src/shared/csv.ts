@@ -1,10 +1,10 @@
 /**
- * Minimal RFC 4180 CSV support for CRM import and export.
+ * Minimal RFC 4180 CSV support (CRM import and export, invitation uploads).
  *
  * Export guards against CSV/formula injection: a cell that starts with =, +, -, @, tab or carriage
  * return is prefixed with an apostrophe so spreadsheet apps show it as text instead of running it.
  */
-import { validation } from "../../../shared/errors.js";
+import { validation } from "./errors.js";
 
 const FORMULA_START = /^[=+\-@\t\r]/;
 

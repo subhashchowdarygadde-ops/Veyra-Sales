@@ -3,7 +3,7 @@
 Statuses: Not Started · Planned · In Progress · Implemented · Testing · Verified · Blocked
 "Verified" means tests were executed and passed. Test evidence: `docs/testing/TEST_REPORT.md`.
 
-Last updated: 16 Dec 2026 (Phase 7c)
+Last updated: 17 Dec 2026 (organization-managed access control)
 
 ## Phase 0: Discovery and blueprint: Implemented (awaiting product-owner review)
 
@@ -28,7 +28,7 @@ Last updated: 16 Dec 2026 (Phase 7c)
 | Members, invitations, roles, teams, owner protection | Verified                                | modules/organization           | 5 / 5 / 5                         | API docs                              | Invite link returned to inviter (no email yet)                                                                                      |
 | Tenant isolation (API)                               | Verified                                | all                            | 2 / 2 / 2 (+DB 6)                 | ARCHITECTURE, SECURITY                | —                                                                                                                                   |
 | Audit log                                            | Verified                                | shared/audit, modules/audit    | 1 / 1 / 1 (+DB 2)                 | DATABASE_SCHEMA                       | —                                                                                                                                   |
-| Web app shell + design system v1                     | Verified                                | apps/web                       | 2 / 2 / 2 (E2E)                   | design-system README, apps/web README | Roles page is read-only (custom-role editor UI pending; API supports it). No mobile-specific layout beyond a single-column fallback |
+| Web app shell + design system v1                     | Verified                                | apps/web                       | 2 / 2 / 2 (E2E)                   | design-system README, apps/web README | Custom-role editor added later (see Organization-managed access control). No mobile-specific layout beyond a single-column fallback |
 
 ## Phase 2: CRM: Implemented (awaiting review)
 
@@ -124,3 +124,17 @@ Known limitations (6a, 6b): no charts, scheduled reports or exchange-rate conver
 | 7c Performance tests and fixes, backup and restore drill, container images, production checklist, release readiness report                                                                                                                   | Implemented; verified by database tests, a load test and the CI container job. Not deployed to AWS | `database/tests/performance-schema.test.ts` (3), `database/tests/backup-drill.test.ts` (2), docs/performance/PERFORMANCE_REPORT.md, docs/deployment/RELEASE_READINESS.md |
 
 Known limitations (7b): script CSP still allows inline scripts; no breached-password check, multi-factor authentication, sign-up email verification or session list; no external penetration test yet. (7a): responses are described by the shared `{ data, meta }` envelope, not field by field; event delivery to other applications (signed webhooks), service authentication, app manifest and task feed are not built (deferred with the Hub). (7c): performance measured on a development container, not AWS; no monitoring or error tracking yet; leads search is a full scan per organization (fine to about 100,000 leads); AWS environment not provisioned.
+
+## Organization-managed access control: Implemented (awaiting review)
+
+| Feature                                                                                          | Status   | Modules / files                                                                         | Tests                                         | Docs                     |
+| ------------------------------------------------------------------------------------------------ | -------- | --------------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------ |
+| Custom roles: create, edit in place, duplicate, deactivate, delete rules, user counts, templates | Verified | organization (role-service, default-roles), web settings/roles                          | ACC-ROLE-001…003, DB-ACC-001/003, E2E-ACC-001 | ACCESS_CONTROL, ADR-0015 |
+| Plain-language permission catalogue (15 modules), sensitive-change warnings                      | Verified | permission-catalogue.ts, components/access/role-wizard.tsx                              | ACC-CAT-001/002                               | ACCESS_CONTROL           |
+| Record access own / team / all per module; Assign action                                         | Verified | authorization.ts, crm/common.ts                                                         | ACC-SCOPE-001…003                             | ACCESS_CONTROL           |
+| Bulk invitations (typed, pasted, CSV), per-person role, validation, resend, revoke, expiry       | Verified | member-service, invitation-input, invitation-email, components/access/invite-dialog.tsx | ACC-CAT-003, ACC-INV-001…006, E2E-ACC-001     | ACCESS_CONTROL           |
+| One-time account creation, single-use links, multiple organizations per identity                 | Verified | member-service accept, (auth)/invite page                                               | ACC-INV-003/004                               | ACCESS_CONTROL           |
+| Users & Access screen (directory, filters, paging, last sign-in, deactivate/reactivate)          | Verified | member-service directory, settings/members                                              | ACC-USR-001…003                               | ACCESS_CONTROL           |
+| Escalation guard, tenant isolation, audit, last-owner protection                                 | Verified | authorization.ts, RLS                                                                   | ACC-SEC-001…004, ACC-USR-003                  | ACCESS_CONTROL           |
+
+Known limitations: "own" means assigned (no created-by level); no multi-step approval workflow; real invitation emails need SMTP; every member can read the organization's basic profile.

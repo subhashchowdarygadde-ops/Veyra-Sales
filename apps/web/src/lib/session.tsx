@@ -93,6 +93,26 @@ export function SessionProvider({
     void load();
   }, [load]);
 
+  // Role changes apply on the API at once; the menus catch up whenever the tab regains focus.
+  useEffect(() => {
+    const refreshPermissions = () => {
+      if (document.visibilityState !== "visible") return;
+      apiGet<Permissions>("/me/permissions").then(
+        (permissions) => setState((s) => (s && s.org ? { ...s, permissions } : s)),
+        (e) => {
+          // Deactivated, or removed from the organization: back through the normal sign-in flow.
+          if (e instanceof ApiError && (e.status === 401 || e.status === 403)) void load();
+        },
+      );
+    };
+    window.addEventListener("focus", refreshPermissions);
+    document.addEventListener("visibilitychange", refreshPermissions);
+    return () => {
+      window.removeEventListener("focus", refreshPermissions);
+      document.removeEventListener("visibilitychange", refreshPermissions);
+    };
+  }, [load]);
+
   if (failure) {
     return (
       <div role="alert" style={{ padding: 32, color: "var(--danger-600)" }}>

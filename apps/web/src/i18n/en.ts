@@ -39,9 +39,9 @@ export const en = {
     salesSettings: "Sales settings",
     billingSettings: "Billing settings",
     paymentGateways: "Payment gateways",
-    users: "Users",
+    users: "Users & Access",
     teams: "Teams",
-    roles: "Roles & permissions",
+    roles: "Roles & Permissions",
     audit: "Audit log",
   },
   treatment: {

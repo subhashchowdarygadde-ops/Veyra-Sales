@@ -15,6 +15,8 @@ export interface OutgoingEmail {
   replyTo: string | null;
   subject: string;
   text: string;
+  /** Optional HTML part; the text part is always sent too. */
+  html?: string | null;
 }
 
 export interface EmailTransport {
@@ -36,6 +38,7 @@ export class SmtpTransport implements EmailTransport {
       replyTo: m.replyTo ?? undefined,
       subject: m.subject,
       text: m.text,
+      html: m.html ?? undefined,
     });
   }
 }
@@ -73,6 +76,7 @@ export class EmailDeliveryWorker {
         reply_to: string | null;
         subject: string;
         body_text: string;
+        body_html: string | null;
         attempts: number;
       }>("SELECT * FROM app_claim_email_messages($1, $2)", [this.options.batchSize ?? 20, now]);
       return rows;
@@ -89,6 +93,7 @@ export class EmailDeliveryWorker {
           replyTo: m.reply_to,
           subject: m.subject,
           text: m.body_text,
+          html: m.body_html,
         });
         sent++;
       } catch (err) {
