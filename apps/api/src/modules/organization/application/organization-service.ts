@@ -194,9 +194,13 @@ export class OrganizationService {
     }
   }
 
+  /**
+   * The workspace basics (name, country, currency, time zone, locale, tax regime). Every active
+   * member can read them: the app needs them to format anything. Settings pages beyond this
+   * profile still need "org:read".
+   */
   async get(ctx: RequestContext): Promise<OrganizationProfile> {
     return withTenant(this.db, ctx.orgId, async (tx) => {
-      (await loadGrants(tx, ctx.memberId)).require("org:read");
       const { rows } = await tx.query<OrganizationProfile>(
         `SELECT ${PROFILE_COLUMNS} FROM organizations WHERE id = $1`,
         [ctx.orgId],

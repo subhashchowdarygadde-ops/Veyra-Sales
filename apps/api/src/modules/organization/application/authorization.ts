@@ -1,5 +1,5 @@
 import type { Tx } from "../../../shared/db.js";
-import { forbidden, validation } from "../../../shared/errors.js";
+import { AppError, forbidden, validation } from "../../../shared/errors.js";
 import { PERMISSION_CATALOGUE } from "../domain/permission-catalogue.js";
 import { SCOPE_RANK, type RecordScope } from "../domain/default-roles.js";
 
@@ -24,7 +24,12 @@ export class Grants {
   /** Throws 403 unless granted; returns the record scope. */
   require(permission: string): RecordScope {
     const scope = this.scope(permission);
-    if (!scope) throw forbidden(`Missing permission ${permission}`);
+    if (!scope)
+      throw new AppError(
+        "forbidden",
+        `Your role doesn't allow this (${permissionLabel(permission)}). Ask an administrator if you need it.`,
+        [{ code: "missing_permission", message: permission }],
+      );
     return scope;
   }
 

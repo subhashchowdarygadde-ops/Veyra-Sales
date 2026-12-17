@@ -26,12 +26,10 @@ export class IdentityService {
     return withoutTenant(this.db, async (tx) => {
       const userId = newId();
       try {
-        await tx.query("INSERT INTO users (id, email, name, password_hash) VALUES ($1, $2, $3, $4)", [
-          userId,
-          input.email,
-          input.name,
-          passwordHash,
-        ]);
+        await tx.query(
+          "INSERT INTO users (id, email, name, password_hash, last_login_at) VALUES ($1, $2, $3, $4, $5)",
+          [userId, input.email, input.name, passwordHash, this.clock.now()],
+        );
       } catch (err) {
         if (isUniqueViolation(err)) throw conflict("An account with this email already exists");
         throw err;

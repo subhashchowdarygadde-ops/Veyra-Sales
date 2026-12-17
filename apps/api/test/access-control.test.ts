@@ -339,6 +339,9 @@ describe("record access and enforcement (ACC-SCOPE)", () => {
     ).data;
     const m = await addMember(env.app, { ...o, roles: { ...o.roles, r: role.id } }, "r", "Report Reader");
     expect((await m.client.get("/reports")).statusCode).toBe(200);
+    // Every member can read the workspace basics the app needs, but not the settings pages.
+    expect(body(await m.client.get("/organization")).data.id).toBe(o.orgId);
+    expect((await m.client.get("/tax-registrations")).statusCode).toBe(403);
     expect((await m.client.get("/dashboard")).statusCode).toBe(403);
     expect((await m.client.get("/reports/lead_sources?format=csv")).statusCode).toBe(403);
     for (const [method, url] of [
@@ -625,7 +628,7 @@ describe("users and access management (ACC-USR)", () => {
     ).toBe("Xavier Billing");
     expect(body(await o.client.get("/members/directory?search=%25")).data.total).toBe(0);
     const owner = body(await o.client.get("/members/directory?search=Owner")).data.items[0];
-    expect(owner.last_login_at).toBeNull(); // signed up, never signed in with a password since
+    expect(owner.last_login_at).not.toBeNull(); // signing up counts as the first sign-in
   });
 
   it("ACC-USR-002 deactivation cuts access on the next request; reactivation restores it", async () => {

@@ -284,12 +284,15 @@ export function Dialog({
   onClose,
   children,
   wide,
+  className,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
+  /** Extra class for the dialog box, e.g. a larger width. */
+  className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -303,7 +306,7 @@ export function Dialog({
   return (
     <div className={s.backdrop} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
-        className={cx(s.dialog, wide && s.dialogWide)}
+        className={cx(s.dialog, wide && s.dialogWide, className)}
         role="dialog"
         aria-modal="true"
         aria-label={title}
